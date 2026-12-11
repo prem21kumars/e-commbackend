@@ -49,6 +49,10 @@ public class CreateProductRequest {
     @Builder.Default
     private int initialStock = 0;
 
+    @Min(value = 0, message = "Low stock threshold cannot be negative")
+    @Builder.Default
+    private Integer lowStockThreshold = 5;
+
     @Builder.Default
     private ProductStatus status = ProductStatus.PUBLISHED;
 

@@ -33,6 +33,7 @@ public class ProductDetailDto {
     private BigDecimal averageRating;
     private int totalReviews;
     private int availableStock;
+    private int lowStockThreshold;
     private boolean inStock;
     private List<ProductImageDto> images;
     private List<ProductVariantDto> variants;

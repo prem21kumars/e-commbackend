@@ -10,6 +10,7 @@ import com.ecommerce.modules.inventory.entity.InventoryMovement;
 import com.ecommerce.modules.inventory.entity.MovementType;
 import com.ecommerce.modules.inventory.repository.InventoryMovementRepository;
 import com.ecommerce.modules.inventory.repository.InventoryRepository;
+import com.ecommerce.modules.inventory.service.InventoryService;
 import com.ecommerce.modules.product.dto.*;
 import com.ecommerce.modules.product.entity.*;
 import com.ecommerce.modules.product.repository.ProductImageRepository;
@@ -43,6 +44,7 @@ public class ProductService {
     private final ProductVariantRepository variantRepository;
     private final InventoryRepository inventoryRepository;
     private final InventoryMovementRepository movementRepository;
+    private final InventoryService inventoryService;
 
     @Transactional(readOnly = true)
     public PagedResponse<ProductSummaryDto> getProducts(
@@ -165,11 +167,12 @@ public class ProductService {
         }
 
         // Initialize inventory
+        int threshold = request.getLowStockThreshold() != null ? request.getLowStockThreshold() : 5;
         Inventory inventory = Inventory.builder()
                 .product(product)
                 .quantityAvailable(request.getInitialStock())
                 .quantityReserved(0)
-                .lowStockThreshold(5)
+                .lowStockThreshold(threshold)
                 .build();
         product.setInventory(inventory);
 
@@ -187,6 +190,7 @@ public class ProductService {
             movementRepository.save(movement);
         }
 
+        inventoryService.notifyLowStockIfNeeded(savedProduct.getInventory());
         return mapToDetailDto(savedProduct, Collections.emptyList());
     }
 
@@ -238,6 +242,32 @@ public class ProductService {
         }
 
         Product updated = productRepository.save(product);
+        if (updated.getInventory() != null) {
+            Inventory inv = updated.getInventory();
+            boolean invChanged = false;
+            if (request.getLowStockThreshold() != null) {
+                inv.setLowStockThreshold(request.getLowStockThreshold());
+                invChanged = true;
+            }
+            if (request.getStock() != null && request.getStock() != inv.getQuantityAvailable()) {
+                int delta = request.getStock() - inv.getQuantityAvailable();
+                inv.setQuantityAvailable(request.getStock());
+                invChanged = true;
+                InventoryMovement movement = InventoryMovement.builder()
+                        .product(updated)
+                        .quantityChange(delta)
+                        .resultingQuantity(request.getStock())
+                        .movementType(delta >= 0 ? MovementType.RESTOCK : MovementType.MANUAL_ADJUSTMENT)
+                        .notes("Updated via product edit form")
+                        .createdBy("ADMIN")
+                        .build();
+                movementRepository.save(movement);
+            }
+            if (invChanged) {
+                inventoryRepository.save(inv);
+                inventoryService.notifyLowStockIfNeeded(inv);
+            }
+        }
         List<ProductSummaryDto> related = getRelatedProducts(id, category.getId());
         return mapToDetailDto(updated, related);
     }
@@ -254,6 +284,7 @@ public class ProductService {
 
     private ProductSummaryDto mapToSummaryDto(Product p) {
         int available = (p.getInventory() != null) ? p.getInventory().getAvailableToSell() : 0;
+        int threshold = (p.getInventory() != null) ? p.getInventory().getLowStockThreshold() : 5;
         String primaryImage = p.getImages().stream()
                 .filter(ProductImage::isPrimary)
                 .map(ProductImage::getImageUrl)
@@ -278,12 +309,14 @@ public class ProductService {
                 .averageRating(p.getAverageRating())
                 .totalReviews(p.getTotalReviews())
                 .availableStock(available)
+                .lowStockThreshold(threshold)
                 .inStock(available > 0)
                 .build();
     }
 
     private ProductDetailDto mapToDetailDto(Product p, List<ProductSummaryDto> related) {
         int available = (p.getInventory() != null) ? p.getInventory().getAvailableToSell() : 0;
+        int threshold = (p.getInventory() != null) ? p.getInventory().getLowStockThreshold() : 5;
 
         List<ProductImageDto> imageDtos = p.getImages().stream()
                 .map(img -> ProductImageDto.builder()
@@ -328,6 +361,7 @@ public class ProductService {
                 .averageRating(p.getAverageRating())
                 .totalReviews(p.getTotalReviews())
                 .availableStock(available)
+                .lowStockThreshold(threshold)
                 .inStock(available > 0)
                 .images(imageDtos)
                 .variants(variantDtos)

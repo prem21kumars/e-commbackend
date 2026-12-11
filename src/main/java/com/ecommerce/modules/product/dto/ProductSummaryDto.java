@@ -30,6 +30,7 @@ public class ProductSummaryDto {
     private BigDecimal averageRating;
     private int totalReviews;
     private int availableStock;
+    private int lowStockThreshold;
     private boolean inStock;
 }
 

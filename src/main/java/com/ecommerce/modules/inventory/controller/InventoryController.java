@@ -54,6 +54,17 @@ public class InventoryController {
         return ResponseEntity.ok(ApiResponse.success("Stock adjusted successfully", updated));
     }
 
+    @PutMapping("/admin/inventory/{productId}/threshold")
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+    @Operation(summary = "Update Low Stock Alert Threshold (Admin)", description = "Sets the per-product low stock threshold and triggers an email alert if currently at or below threshold")
+    public ResponseEntity<ApiResponse<InventoryDto>> updateLowStockThreshold(
+            @PathVariable Long productId,
+            @Valid @RequestBody UpdateLowStockThresholdRequest request
+    ) {
+        InventoryDto updated = inventoryService.updateLowStockThreshold(productId, request.getLowStockThreshold());
+        return ResponseEntity.ok(ApiResponse.success("Low stock threshold updated", updated));
+    }
+
     @GetMapping("/admin/inventory/{productId}/movements")
     @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
     @Operation(summary = "Stock Movement History (Admin)", description = "Audit trail of all restocks, reservations, and deductions")

@@ -1,0 +1,14 @@
+CREATE TABLE IF NOT EXISTS alert_email_settings (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    recipient_emails VARCHAR(1000) NULL,
+    smtp_host VARCHAR(255) NOT NULL DEFAULT 'smtp.gmail.com',
+    smtp_port INT NOT NULL DEFAULT 587,
+    smtp_username VARCHAR(255) NULL,
+    smtp_password VARCHAR(500) NULL,
+    from_email VARCHAR(255) NULL,
+    from_name VARCHAR(255) NOT NULL DEFAULT 'OO Toys Inventory Alerts',
+    use_tls BOOLEAN NOT NULL DEFAULT TRUE,
+    updated_by VARCHAR(255) NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

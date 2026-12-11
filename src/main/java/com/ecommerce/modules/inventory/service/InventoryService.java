@@ -8,6 +8,7 @@ import com.ecommerce.modules.inventory.entity.*;
 import com.ecommerce.modules.inventory.repository.InventoryMovementRepository;
 import com.ecommerce.modules.inventory.repository.InventoryRepository;
 import com.ecommerce.modules.inventory.repository.InventoryReservationRepository;
+import com.ecommerce.modules.notification.service.LowStockAlertService;
 import com.ecommerce.modules.product.entity.Product;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -15,6 +16,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -27,6 +30,7 @@ public class InventoryService {
     private final InventoryRepository inventoryRepository;
     private final InventoryMovementRepository movementRepository;
     private final InventoryReservationRepository reservationRepository;
+    private final LowStockAlertService lowStockAlertService;
 
     @Transactional(readOnly = true)
     public InventoryDto getInventoryByProductId(Long productId) {
@@ -77,6 +81,22 @@ public class InventoryService {
         log.info("Stock adjusted for product {}: change={}, newAvailable={}",
                 productId, request.getQuantityChange(), newQuantity);
 
+        notifyLowStockIfNeeded(saved);
+        return mapToDto(saved);
+    }
+
+    @Transactional
+    public InventoryDto updateLowStockThreshold(Long productId, int lowStockThreshold) {
+        if (lowStockThreshold < 0) {
+            throw new BadRequestException("Low stock threshold cannot be negative");
+        }
+        Inventory inventory = inventoryRepository.findByProductIdForUpdate(productId)
+                .orElseThrow(() -> new ResourceNotFoundException("Inventory for product", "productId", productId));
+        inventory.setLowStockThreshold(lowStockThreshold);
+        Inventory saved = inventoryRepository.save(inventory);
+        log.info("Updated low stock threshold for product {} to {}", productId, lowStockThreshold);
+
+        notifyLowStockIfNeeded(saved);
         return mapToDto(saved);
     }
 
@@ -113,6 +133,7 @@ public class InventoryService {
         reservationRepository.save(reservation);
 
         log.info("Reserved {} units of product {} under token {}", quantity, productId, reservationToken);
+        notifyLowStockIfNeeded(inventory);
         return reservationToken;
     }
 
@@ -177,6 +198,30 @@ public class InventoryService {
         movementRepository.save(movement);
 
         log.info("Committed reservation {} for product {}: deducted {}", reservationToken, inventory.getProduct().getId(), qty);
+    }
+
+    public void notifyLowStockIfNeeded(Inventory inventory) {
+        if (inventory == null || !inventory.isLowStock() || lowStockAlertService == null) {
+            return;
+        }
+        Product p = inventory.getProduct();
+        Long productId = p != null ? p.getId() : null;
+        String productName = p != null ? p.getName() : "Product #" + productId;
+        String sku = p != null ? p.getSku() : "";
+        int available = inventory.getAvailableToSell();
+        int reserved = inventory.getQuantityReserved();
+        int threshold = inventory.getLowStockThreshold();
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    lowStockAlertService.sendLowStockAlertAsync(productId, productName, sku, available, reserved, threshold);
+                }
+            });
+        } else {
+            lowStockAlertService.sendLowStockAlertAsync(productId, productName, sku, available, reserved, threshold);
+        }
     }
 
     @Transactional(readOnly = true)

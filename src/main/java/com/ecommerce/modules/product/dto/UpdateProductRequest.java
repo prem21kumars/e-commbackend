@@ -44,6 +44,12 @@ public class UpdateProductRequest {
 
     private BigDecimal costPrice;
 
+    @Min(value = 0, message = "Stock cannot be negative")
+    private Integer stock;
+
+    @Min(value = 0, message = "Low stock threshold cannot be negative")
+    private Integer lowStockThreshold;
+
     @NotNull(message = "Product status is required")
     private ProductStatus status;
 

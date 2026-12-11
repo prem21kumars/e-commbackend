@@ -8,6 +8,7 @@ import com.ecommerce.modules.inventory.repository.InventoryMovementRepository;
 import com.ecommerce.modules.inventory.repository.InventoryRepository;
 import com.ecommerce.modules.inventory.repository.InventoryReservationRepository;
 import com.ecommerce.modules.inventory.service.InventoryService;
+import com.ecommerce.modules.notification.service.LowStockAlertService;
 import com.ecommerce.modules.product.entity.Product;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -33,6 +34,8 @@ class InventoryServiceTest {
     private InventoryMovementRepository movementRepository;
     @Mock
     private InventoryReservationRepository reservationRepository;
+    @Mock
+    private LowStockAlertService lowStockAlertService;
 
     @InjectMocks
     private InventoryService inventoryService;
@@ -58,13 +61,14 @@ class InventoryServiceTest {
         when(inventoryRepository.findByProductIdForUpdate(10L)).thenReturn(Optional.of(inventory));
         when(reservationRepository.save(any(InventoryReservation.class))).thenAnswer(i -> i.getArgument(0));
 
-        // Available to sell is 20 - 5 = 15. Reserve 10.
+        // Available to sell is 20 - 5 = 15. Reserve 10 -> leaves 5 (reaches threshold 5).
         String token = inventoryService.reserveStock(10L, 10, 500L);
 
         assertNotNull(token);
         assertEquals(15, inventory.getQuantityReserved());
         verify(inventoryRepository).save(inventory);
         verify(reservationRepository).save(any(InventoryReservation.class));
+        verify(lowStockAlertService).sendLowStockAlertAsync(10L, "Teddy Bear", "TEDDY-01", 5, 15, 5);
     }
 
     @Test
