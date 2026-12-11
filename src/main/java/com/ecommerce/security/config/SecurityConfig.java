@@ -108,10 +108,12 @@ public class SecurityConfig {
                                 "/api/categories/**"
                         ).permitAll()
 
-                        // Public Coupon validation & Shipment tracking
+                        // Public Coupon validation, Store GST settings & Shipment tracking
                         .requestMatchers(
                                 "/api/v1/coupons/validate",
                                 "/api/coupons/validate",
+                                "/api/v1/settings/gst",
+                                "/api/settings/gst",
                                 "/api/v1/shipping/track/**",
                                 "/api/shipping/track/**"
                         ).permitAll()

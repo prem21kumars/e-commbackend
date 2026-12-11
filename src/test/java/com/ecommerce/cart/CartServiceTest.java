@@ -13,6 +13,8 @@ import com.ecommerce.modules.product.entity.Product;
 import com.ecommerce.modules.product.entity.ProductStatus;
 import com.ecommerce.modules.product.repository.ProductRepository;
 import com.ecommerce.modules.cart.service.CartService;
+import com.ecommerce.modules.settings.dto.GstSettingsDto;
+import com.ecommerce.modules.settings.service.StoreTaxSettingsService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -41,6 +43,8 @@ class CartServiceTest {
     private ProductRepository productRepository;
     @Mock
     private UserRepository userRepository;
+    @Mock
+    private StoreTaxSettingsService taxSettingsService;
 
     @InjectMocks
     private CartService cartService;
@@ -91,6 +95,31 @@ class CartServiceTest {
         assertTrue(res.isAllItemsInStock());
 
         verify(cartItemRepository).save(any(CartItem.class));
+    }
+
+    @Test
+    @DisplayName("Add item applies configured GST percentage to cart total")
+    void testAddItemAppliesConfiguredGst() {
+        when(cartRepository.findByUserIdWithItems(1L)).thenReturn(Optional.of(cart));
+        when(productRepository.findById(100L)).thenReturn(Optional.of(product));
+        when(cartItemRepository.findByCartIdAndProductId(10L, 100L)).thenReturn(Optional.empty());
+        when(cartItemRepository.save(any(CartItem.class))).thenAnswer(i -> i.getArgument(0));
+        when(taxSettingsService.getGstSettings()).thenReturn(
+                GstSettingsDto.builder()
+                        .enabled(true)
+                        .gstPercentage(new BigDecimal("18.00"))
+                        .gstLabel("GST")
+                        .applyToAllProducts(true)
+                        .build()
+        );
+        when(taxSettingsService.calculateGst(new BigDecimal("999.00"))).thenReturn(new BigDecimal("179.82"));
+
+        AddCartItemRequest req = AddCartItemRequest.builder().productId(100L).quantity(1).build();
+        CartDto res = cartService.addItem(1L, req);
+
+        assertEquals(new BigDecimal("18.00"), res.getGstPercentage());
+        assertEquals(new BigDecimal("179.82"), res.getGstAmount());
+        assertEquals(new BigDecimal("1178.82"), res.getTotalAmount());
     }
 }
 

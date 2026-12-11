@@ -22,6 +22,7 @@ import com.ecommerce.modules.order.service.OrderService;
 import com.ecommerce.modules.product.entity.Product;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ecommerce.modules.payment.repository.PaymentRepository;
+import com.ecommerce.modules.settings.service.StoreTaxSettingsService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -63,6 +64,8 @@ class OrderServiceTest {
     private PaymentRepository paymentRepository;
     @Mock
     private ObjectMapper objectMapper;
+    @Mock
+    private StoreTaxSettingsService taxSettingsService;
 
     @InjectMocks
     private OrderService orderService;

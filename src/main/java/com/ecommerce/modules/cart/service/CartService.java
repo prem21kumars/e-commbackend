@@ -16,6 +16,8 @@ import com.ecommerce.modules.product.entity.Product;
 import com.ecommerce.modules.product.entity.ProductImage;
 import com.ecommerce.modules.product.entity.ProductStatus;
 import com.ecommerce.modules.product.repository.ProductRepository;
+import com.ecommerce.modules.settings.dto.GstSettingsDto;
+import com.ecommerce.modules.settings.service.StoreTaxSettingsService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -36,6 +38,7 @@ public class CartService {
     private final CartItemRepository cartItemRepository;
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
+    private final StoreTaxSettingsService taxSettingsService;
 
     @Transactional
     public CartDto getCart(Long userId) {
@@ -176,12 +179,28 @@ public class CartService {
                 .mapToInt(CartItemDto::getQuantity)
                 .sum();
 
+        // Dynamic GST calculation from admin StoreTaxSettings
+        GstSettingsDto gstSettings = taxSettingsService != null ? taxSettingsService.getGstSettings() : null;
+        boolean gstEnabled = gstSettings != null && gstSettings.isEnabled();
+        BigDecimal gstPct = (gstEnabled && gstSettings.getGstPercentage() != null)
+                ? gstSettings.getGstPercentage()
+                : BigDecimal.ZERO;
+        BigDecimal gstAmount = (gstEnabled && taxSettingsService != null && subtotal.compareTo(BigDecimal.ZERO) > 0)
+                ? taxSettingsService.calculateGst(subtotal)
+                : BigDecimal.ZERO;
+        if (gstAmount == null) {
+            gstAmount = BigDecimal.ZERO;
+        }
+        String gstLabel = (gstSettings != null && gstSettings.getGstLabel() != null)
+                ? gstSettings.getGstLabel()
+                : "GST";
+
         // Standard shipping rule: Free shipping on orders over INR 999, else INR 99
         BigDecimal shippingFee = (subtotal.compareTo(new BigDecimal("999.00")) >= 0 || subtotal.compareTo(BigDecimal.ZERO) == 0)
                 ? BigDecimal.ZERO
                 : new BigDecimal("99.00");
 
-        BigDecimal total = subtotal.add(shippingFee);
+        BigDecimal total = subtotal.add(gstAmount).add(shippingFee);
         boolean allInStock = itemDtos.stream().allMatch(CartItemDto::isInStock);
 
         return CartDto.builder()
@@ -190,6 +209,10 @@ public class CartService {
                 .items(itemDtos)
                 .totalQuantity(totalQty)
                 .subtotal(subtotal)
+                .gstPercentage(gstPct)
+                .gstAmount(gstAmount)
+                .gstLabel(gstLabel)
+                .gstEnabled(gstEnabled)
                 .estimatedShipping(shippingFee)
                 .totalAmount(total)
                 .allItemsInStock(allInStock)

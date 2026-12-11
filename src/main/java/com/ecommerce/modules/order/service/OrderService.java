@@ -26,6 +26,7 @@ import com.ecommerce.modules.payment.entity.PaymentStatus;
 import com.ecommerce.modules.payment.repository.PaymentRepository;
 import com.ecommerce.modules.product.entity.Product;
 import com.ecommerce.modules.product.entity.ProductImage;
+import com.ecommerce.modules.settings.service.StoreTaxSettingsService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -59,6 +60,7 @@ public class OrderService {
     private final CouponService couponService;
     private final ObjectMapper objectMapper;
     private final PaymentRepository paymentRepository;
+    private final StoreTaxSettingsService taxSettingsService;
 
     private final SecureRandom secureRandom = new SecureRandom();
 
@@ -132,10 +134,13 @@ public class OrderService {
                 ? BigDecimal.ZERO
                 : new BigDecimal("99.00");
 
-        // Tax calculation: 5% included GST
-        BigDecimal taxAmount = subtotal.multiply(new BigDecimal("0.05")).setScale(2, RoundingMode.HALF_UP);
+        // Dynamic GST calculation from admin StoreTaxSettings
+        BigDecimal taxableAmount = subtotal.subtract(discountAmount).max(BigDecimal.ZERO);
+        BigDecimal taxAmount = (taxSettingsService != null && taxSettingsService.calculateGst(taxableAmount) != null)
+                ? taxSettingsService.calculateGst(taxableAmount)
+                : BigDecimal.ZERO;
 
-        BigDecimal totalAmount = subtotal.subtract(discountAmount).add(shippingFee);
+        BigDecimal totalAmount = taxableAmount.add(taxAmount).add(shippingFee);
 
         String orderNumber = generateOrderNumber();
 
@@ -167,7 +172,12 @@ public class OrderService {
             try {
                 discountAmount = couponService.applyCoupon(userId, couponCode, subtotal, savedOrder);
                 savedOrder.setDiscountAmount(discountAmount);
-                savedOrder.setTotalAmount(subtotal.subtract(discountAmount).add(shippingFee));
+                BigDecimal updatedTaxable = subtotal.subtract(discountAmount).max(BigDecimal.ZERO);
+                BigDecimal updatedTax = (taxSettingsService != null && taxSettingsService.calculateGst(updatedTaxable) != null)
+                        ? taxSettingsService.calculateGst(updatedTaxable)
+                        : BigDecimal.ZERO;
+                savedOrder.setTaxAmount(updatedTax);
+                savedOrder.setTotalAmount(updatedTaxable.add(updatedTax).add(shippingFee));
                 savedOrder = orderRepository.save(savedOrder);
             } catch (Exception e) {
                 log.warn("Coupon application failed for order {}: {}", orderNumber, e.getMessage());
@@ -344,6 +354,7 @@ public class OrderService {
                 .status(order.getStatus())
                 .totalAmount(order.getTotalAmount())
                 .subtotal(order.getSubtotal())
+                .taxAmount(order.getTaxAmount())
                 .shippingFee(order.getShippingFee())
                 .discountAmount(order.getDiscountAmount())
                 .currency(order.getCurrency())

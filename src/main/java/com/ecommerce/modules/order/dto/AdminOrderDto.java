@@ -20,6 +20,7 @@ public class AdminOrderDto {
     private OrderStatus status;
     private BigDecimal totalAmount;
     private BigDecimal subtotal;
+    private BigDecimal taxAmount;
     private BigDecimal shippingFee;
     private BigDecimal discountAmount;
     private String currency;

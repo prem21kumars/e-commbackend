@@ -18,6 +18,10 @@ public class CartDto {
     private List<CartItemDto> items;
     private int totalQuantity;
     private BigDecimal subtotal;
+    private BigDecimal gstPercentage;
+    private BigDecimal gstAmount;
+    private String gstLabel;
+    private boolean gstEnabled;
     private BigDecimal estimatedShipping;
     private BigDecimal totalAmount;
     private boolean allItemsInStock;
