@@ -58,7 +58,13 @@ public class LowStockAlertService {
         settings.setSmtpPort(request.getSmtpPort());
         settings.setSmtpUsername(request.getSmtpUsername() != null ? request.getSmtpUsername().trim() : null);
         if (request.getSmtpPassword() != null && !request.getSmtpPassword().isBlank()) {
-            settings.setSmtpPassword(request.getSmtpPassword().trim());
+            String rawPwd = request.getSmtpPassword().trim();
+            // Google displays 16-character App Passwords with spaces (xxxx xxxx xxxx xxxx); strip spaces for Gmail SMTP
+            if (settings.getSmtpHost().toLowerCase().contains("gmail.com")
+                    || settings.getSmtpHost().toLowerCase().contains("googlemail.com")) {
+                rawPwd = rawPwd.replaceAll("\\s+", "");
+            }
+            settings.setSmtpPassword(rawPwd);
         }
         String fromEmail = (request.getFromEmail() != null && !request.getFromEmail().isBlank())
                 ? request.getFromEmail().trim()
@@ -233,7 +239,16 @@ public class LowStockAlertService {
         } catch (BadRequestException bre) {
             throw bre;
         } catch (Exception ex) {
-            throw new BadRequestException("Failed to send email via SMTP (" + settings.getSmtpHost() + ":" + settings.getSmtpPort() + "): " + ex.getMessage());
+            String msg = ex.getMessage() != null ? ex.getMessage() : "Unknown SMTP error";
+            boolean isAuthErr = msg.toLowerCase().contains("authentication failed")
+                    || msg.contains("535");
+            if (isAuthErr && settings.getSmtpHost().toLowerCase().contains("gmail")) {
+                throw new BadRequestException(
+                        "Gmail SMTP Authentication failed for " + settings.getSmtpUsername() +
+                        ". Google does not allow your regular Gmail password — generate a 16-character App Password at https://myaccount.google.com/apppasswords, save it, and retry."
+                );
+            }
+            throw new BadRequestException("Failed to send email via SMTP (" + settings.getSmtpHost() + ":" + settings.getSmtpPort() + "): " + msg);
         }
     }
 
