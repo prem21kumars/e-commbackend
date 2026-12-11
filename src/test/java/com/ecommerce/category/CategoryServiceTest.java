@@ -14,7 +14,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -60,6 +61,20 @@ class CategoryServiceTest {
                 .build();
 
         assertThrows(BadRequestException.class, () -> categoryService.updateCategory(1L, req));
+    }
+
+    @Test
+    @DisplayName("Toggle category status updates active flag")
+    void testUpdateCategoryStatus() {
+        Category cat = Category.builder().id(5L).name("Toy Cars").slug("toy-cars").active(true).build();
+        when(categoryRepository.findById(5L)).thenReturn(Optional.of(cat));
+        when(categoryRepository.save(any(Category.class))).thenAnswer(i -> i.getArgument(0));
+
+        var res = categoryService.updateCategoryStatus(5L, false);
+        assertFalse(res.isActive());
+
+        var res2 = categoryService.updateCategoryStatus(5L, true);
+        assertTrue(res2.isActive());
     }
 }
 

@@ -21,6 +21,7 @@ public class ProductSummaryDto {
     private Long categoryId;
     private String categoryName;
     private String categorySlug;
+    private boolean categoryActive;
     private BigDecimal basePrice;
     private BigDecimal salePrice;
     private BigDecimal effectivePrice;

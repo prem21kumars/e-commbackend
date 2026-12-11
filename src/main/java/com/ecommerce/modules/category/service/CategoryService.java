@@ -43,6 +43,13 @@ public class CategoryService {
     }
 
     @Transactional(readOnly = true)
+    public List<CategoryDto> getAllCategoriesIncludingInactive() {
+        return categoryRepository.findAllByOrderByDisplayOrderAsc().stream()
+                .map(this::mapToFlatDto)
+                .collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
     public CategoryDto getCategoryBySlug(String slug) {
         Category category = categoryRepository.findBySlug(slug)
                 .orElseThrow(() -> new ResourceNotFoundException("Category", "slug", slug));
@@ -114,6 +121,17 @@ public class CategoryService {
 
         Category updated = categoryRepository.save(category);
         return mapToFlatDto(updated);
+    }
+
+    @Transactional
+    @CacheEvict(value = "categories", allEntries = true)
+    public CategoryDto updateCategoryStatus(Long id, boolean active) {
+        Category category = categoryRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Category", "id", id));
+        category.setActive(active);
+        Category saved = categoryRepository.save(category);
+        log.info("Category id={} ('{}') status changed to active={}", id, saved.getName(), active);
+        return mapToFlatDto(saved);
     }
 
     @Transactional

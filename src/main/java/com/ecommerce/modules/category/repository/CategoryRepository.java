@@ -21,6 +21,8 @@ public interface CategoryRepository extends JpaRepository<Category, Long> {
 
     List<Category> findByActiveTrueOrderByDisplayOrderAsc();
 
+    List<Category> findAllByOrderByDisplayOrderAsc();
+
     @Query("SELECT c FROM Category c LEFT JOIN FETCH c.subcategories WHERE c.parent IS NULL AND c.active = true ORDER BY c.displayOrder ASC")
     List<Category> findAllRootCategoriesWithSubcategories();
 }

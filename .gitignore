@@ -35,6 +35,7 @@ target/
 
 ### Docker / Backups ###
 /backups/
+uploads/
 *.sql.gz
 *.sha256
 

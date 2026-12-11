@@ -3,6 +3,11 @@ spring:
     name: enterprise-ecommerce-backend
   profiles:
     active: dev
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 5MB
+      max-request-size: 10MB
 
 server:
   port: ${SERVER_PORT:8002}
@@ -78,6 +83,8 @@ app:
     key-secret: ${RAZORPAY_KEY_SECRET:placeholder_secret}
     webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:placeholder_webhook_secret}
     currency: "INR"
+  upload:
+    dir: ${UPLOAD_DIR:uploads}
 
 springdoc:
   api-docs:

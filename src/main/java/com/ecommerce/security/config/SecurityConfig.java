@@ -100,12 +100,15 @@ public class SecurityConfig {
                                 "/api/auth/**"
                         ).permitAll()
 
-                        // Public Catalog browsing (products & categories read-only)
+                        // Public Catalog browsing (products & categories read-only) & uploaded media
                         .requestMatchers(
                                 "/api/v1/products/**",
                                 "/api/products/**",
                                 "/api/v1/categories/**",
-                                "/api/categories/**"
+                                "/api/categories/**",
+                                "/api/v1/uploads/**",
+                                "/api/uploads/**",
+                                "/uploads/**"
                         ).permitAll()
 
                         // Public Coupon validation, Store GST settings & Shipment tracking
