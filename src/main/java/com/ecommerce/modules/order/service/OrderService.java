@@ -102,7 +102,7 @@ public class OrderService {
         for (CartItem cartItem : cart.getItems()) {
             Product product = cartItem.getProduct();
             if (product.getCategory() != null && !product.getCategory().isActive()) {
-                throw new BadRequestException("Product '" + product.getName() + "' belongs to a category that is currently Out of Service");
+                throw new BadRequestException("Product '" + product.getName() + "' belongs to a category that is currently Out of Stock");
             }
             int qty = cartItem.getQuantity();
 

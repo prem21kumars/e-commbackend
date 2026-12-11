@@ -57,7 +57,7 @@ public class CartService {
             throw new BadRequestException("Product is currently unavailable for purchase");
         }
         if (product.getCategory() != null && !product.getCategory().isActive()) {
-            throw new BadRequestException("Category '" + product.getCategory().getName() + "' is currently Out of Service");
+            throw new BadRequestException("Category '" + product.getCategory().getName() + "' is currently Out of Stock");
         }
 
         int available = (product.getInventory() != null) ? product.getInventory().getAvailableToSell() : 0;

@@ -74,12 +74,12 @@ public class CategoryController {
 
     @RequestMapping(value = "/admin/categories/{id}/status", method = {RequestMethod.PATCH, RequestMethod.PUT})
     @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
-    @Operation(summary = "Toggle Category Active/Inactive (Admin)", description = "Activates or marks a category as Out of Service (Inactive)")
+    @Operation(summary = "Toggle Category Active/Inactive (Admin)", description = "Activates or marks a category as Out of Stock (Inactive)")
     public ResponseEntity<ApiResponse<CategoryDto>> updateCategoryStatus(
             @PathVariable Long id,
             @Valid @RequestBody UpdateCategoryStatusRequest request) {
         CategoryDto updated = categoryService.updateCategoryStatus(id, request.getActive());
-        String msg = updated.isActive() ? "Category marked Active" : "Category marked Inactive (Out of Service)";
+        String msg = updated.isActive() ? "Category marked Active" : "Category marked Inactive (Out of Stock)";
         return ResponseEntity.ok(ApiResponse.success(msg, updated));
     }
 
