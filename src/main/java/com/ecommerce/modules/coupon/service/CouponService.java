@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -28,6 +29,9 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class CouponService {
+
+    private static final String CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private final SecureRandom secureRandom = new SecureRandom();
 
     private final CouponRepository couponRepository;
     private final CouponUsageRepository usageRepository;
@@ -45,19 +49,32 @@ public class CouponService {
         }
 
         Coupon coupon = couponOpt.get();
+        Instant now = Instant.now();
 
-        if (coupon.isExpired()) {
-            return CouponValidationResultDto.builder().valid(false).code(code).message("Coupon has expired").build();
+        if (now.isBefore(coupon.getStartDate())) {
+            return CouponValidationResultDto.builder()
+                    .valid(false)
+                    .code(coupon.getCode())
+                    .message("Coupon is scheduled and not active yet")
+                    .build();
+        }
+
+        if (now.isAfter(coupon.getEndDate())) {
+            return CouponValidationResultDto.builder()
+                    .valid(false)
+                    .code(coupon.getCode())
+                    .message("Coupon has expired")
+                    .build();
         }
 
         if (coupon.isExhausted()) {
-            return CouponValidationResultDto.builder().valid(false).code(code).message("Coupon usage limit has been reached").build();
+            return CouponValidationResultDto.builder().valid(false).code(coupon.getCode()).message("Coupon usage limit has been reached").build();
         }
 
         if (subtotal.compareTo(coupon.getMinOrderAmount()) < 0) {
             return CouponValidationResultDto.builder()
                     .valid(false)
-                    .code(code)
+                    .code(coupon.getCode())
                     .message("Minimum order amount of INR " + coupon.getMinOrderAmount() + " required to use this coupon")
                     .build();
         }
@@ -67,7 +84,7 @@ public class CouponService {
             if (usedCount >= coupon.getPerUserLimit()) {
                 return CouponValidationResultDto.builder()
                         .valid(false)
-                        .code(code)
+                        .code(coupon.getCode())
                         .message("You have already used this coupon the maximum allowed times (" + coupon.getPerUserLimit() + ")")
                         .build();
             }
@@ -78,8 +95,12 @@ public class CouponService {
         return CouponValidationResultDto.builder()
                 .valid(true)
                 .code(coupon.getCode())
+                .discountType(coupon.getDiscountType())
+                .discountValue(coupon.getDiscountValue())
+                .minOrderAmount(coupon.getMinOrderAmount())
+                .maxDiscountAmount(coupon.getMaxDiscountAmount())
                 .discountAmount(discount)
-                .message("Coupon applied successfully! You save INR " + discount)
+                .message("Coupon applied! Save INR " + discount)
                 .build();
     }
 
@@ -111,9 +132,33 @@ public class CouponService {
         return validation.getDiscountAmount();
     }
 
+    @Transactional(readOnly = true)
+    public String generateUniqueCode(String prefix) {
+        String cleanPrefix = (prefix != null && !prefix.isBlank())
+                ? prefix.trim().toUpperCase().replaceAll("[^A-Z0-9]", "")
+                : "OOTOY";
+        if (cleanPrefix.isEmpty()) cleanPrefix = "OOTOY";
+        if (cleanPrefix.length() > 10) cleanPrefix = cleanPrefix.substring(0, 10);
+
+        for (int attempt = 0; attempt < 10; attempt++) {
+            StringBuilder sb = new StringBuilder(cleanPrefix).append("-");
+            for (int i = 0; i < 6; i++) {
+                sb.append(CODE_CHARS.charAt(secureRandom.nextInt(CODE_CHARS.length())));
+            }
+            String candidate = sb.toString();
+            if (!couponRepository.existsByCodeIgnoreCase(candidate)) {
+                return candidate;
+            }
+        }
+        return cleanPrefix + "-" + Long.toString(System.currentTimeMillis(), 36).toUpperCase();
+    }
+
     @Transactional
     public CouponDto createCoupon(CreateCouponRequest request) {
-        String code = request.getCode().trim().toUpperCase();
+        String code = (request.getCode() != null && !request.getCode().isBlank())
+                ? request.getCode().trim().toUpperCase().replaceAll("\\s+", "")
+                : generateUniqueCode("OOTOY");
+
         if (couponRepository.existsByCodeIgnoreCase(code)) {
             throw new ConflictException("Coupon code '" + code + "' already exists");
         }
@@ -126,12 +171,12 @@ public class CouponService {
                 .code(code)
                 .discountType(request.getDiscountType())
                 .discountValue(request.getDiscountValue())
-                .minOrderAmount(request.getMinOrderAmount())
+                .minOrderAmount(request.getMinOrderAmount() != null ? request.getMinOrderAmount() : BigDecimal.ZERO)
                 .maxDiscountAmount(request.getMaxDiscountAmount())
                 .usageLimit(request.getUsageLimit())
-                .perUserLimit(request.getPerUserLimit())
+                .perUserLimit(Math.max(1, request.getPerUserLimit()))
                 .timesUsed(0)
-                .active(true)
+                .active(request.isActive())
                 .startDate(request.getStartDate())
                 .endDate(request.getEndDate())
                 .build();
@@ -140,9 +185,69 @@ public class CouponService {
         return mapToDto(saved);
     }
 
+    @Transactional
+    public CouponDto updateCoupon(Long id, CreateCouponRequest request) {
+        Coupon coupon = couponRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Coupon", "id", id));
+
+        String newCode = (request.getCode() != null && !request.getCode().isBlank())
+                ? request.getCode().trim().toUpperCase().replaceAll("\\s+", "")
+                : coupon.getCode();
+
+        if (!newCode.equalsIgnoreCase(coupon.getCode()) && couponRepository.existsByCodeIgnoreCase(newCode)) {
+            throw new ConflictException("Coupon code '" + newCode + "' already exists");
+        }
+
+        if (request.getEndDate().isBefore(request.getStartDate())) {
+            throw new BadRequestException("Coupon end date cannot be earlier than start date");
+        }
+
+        coupon.setCode(newCode);
+        coupon.setDiscountType(request.getDiscountType());
+        coupon.setDiscountValue(request.getDiscountValue());
+        coupon.setMinOrderAmount(request.getMinOrderAmount() != null ? request.getMinOrderAmount() : BigDecimal.ZERO);
+        coupon.setMaxDiscountAmount(request.getMaxDiscountAmount());
+        coupon.setUsageLimit(request.getUsageLimit());
+        coupon.setPerUserLimit(Math.max(1, request.getPerUserLimit()));
+        coupon.setActive(request.isActive());
+        coupon.setStartDate(request.getStartDate());
+        coupon.setEndDate(request.getEndDate());
+
+        Coupon saved = couponRepository.save(coupon);
+        return mapToDto(saved);
+    }
+
+    @Transactional
+    public CouponDto toggleCouponStatus(Long id) {
+        Coupon coupon = couponRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Coupon", "id", id));
+        coupon.setActive(!coupon.isActive());
+        return mapToDto(couponRepository.save(coupon));
+    }
+
+    @Transactional
+    public void deleteCoupon(Long id) {
+        Coupon coupon = couponRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Coupon", "id", id));
+        if (coupon.getTimesUsed() > 0) {
+            coupon.setActive(false);
+            couponRepository.save(coupon);
+        } else {
+            couponRepository.delete(coupon);
+        }
+    }
+
     @Transactional(readOnly = true)
     public List<CouponDto> getAllCoupons() {
         return couponRepository.findAll().stream()
+                .sorted((a, b) -> b.getCreatedAt().compareTo(a.getCreatedAt()))
+                .map(this::mapToDto)
+                .collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public List<CouponDto> getPublicActiveCoupons() {
+        return couponRepository.findCurrentlyActiveCoupons(Instant.now()).stream()
                 .map(this::mapToDto)
                 .collect(Collectors.toList());
     }

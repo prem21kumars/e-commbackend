@@ -18,6 +18,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1")
@@ -26,6 +27,12 @@ import java.util.List;
 public class CouponController {
 
     private final CouponService couponService;
+
+    @GetMapping("/coupons/active")
+    @Operation(summary = "List Active Public Coupons", description = "Lists currently active non-expired promo codes for storefront checkout")
+    public ResponseEntity<ApiResponse<List<CouponDto>>> getPublicActiveCoupons() {
+        return ResponseEntity.ok(ApiResponse.success(couponService.getPublicActiveCoupons()));
+    }
 
     @PostMapping("/coupons/validate")
     @Operation(summary = "Validate Coupon", description = "Validates promo code against order subtotal and customer usage limits")
@@ -46,12 +53,49 @@ public class CouponController {
         return ResponseEntity.ok(ApiResponse.success(coupons));
     }
 
+    @GetMapping("/admin/coupons/generate-code")
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+    @Operation(summary = "Generate Unique Coupon Code (Admin)", description = "Generates a unique promotional coupon code")
+    public ResponseEntity<ApiResponse<Map<String, String>>> generateCouponCode(
+            @RequestParam(defaultValue = "OOTOY") String prefix
+    ) {
+        String code = couponService.generateUniqueCode(prefix);
+        return ResponseEntity.ok(ApiResponse.success(Map.of("code", code)));
+    }
+
     @PostMapping("/admin/coupons")
     @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
-    @Operation(summary = "Create Coupon (Admin)", description = "Creates a new percentage or fixed discount coupon")
+    @Operation(summary = "Create Coupon (Admin)", description = "Creates a new percentage or fixed discount coupon with validity dates")
     public ResponseEntity<ApiResponse<CouponDto>> createCoupon(@Valid @RequestBody CreateCouponRequest request) {
         CouponDto created = couponService.createCoupon(request);
         return new ResponseEntity<>(ApiResponse.success("Coupon created successfully", created), HttpStatus.CREATED);
+    }
+
+    @PutMapping("/admin/coupons/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+    @Operation(summary = "Update Coupon (Admin)", description = "Updates coupon value, limits, and validity time period")
+    public ResponseEntity<ApiResponse<CouponDto>> updateCoupon(
+            @PathVariable Long id,
+            @Valid @RequestBody CreateCouponRequest request
+    ) {
+        CouponDto updated = couponService.updateCoupon(id, request);
+        return ResponseEntity.ok(ApiResponse.success("Coupon updated successfully", updated));
+    }
+
+    @PatchMapping("/admin/coupons/{id}/toggle")
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+    @Operation(summary = "Toggle Coupon Status (Admin)", description = "Activates or pauses an existing coupon")
+    public ResponseEntity<ApiResponse<CouponDto>> toggleCoupon(@PathVariable Long id) {
+        CouponDto updated = couponService.toggleCouponStatus(id);
+        return ResponseEntity.ok(ApiResponse.success("Coupon status updated", updated));
+    }
+
+    @DeleteMapping("/admin/coupons/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+    @Operation(summary = "Delete Coupon (Admin)", description = "Deletes an unused coupon or deactivates a used coupon")
+    public ResponseEntity<ApiResponse<Void>> deleteCoupon(@PathVariable Long id) {
+        couponService.deleteCoupon(id);
+        return ResponseEntity.ok(ApiResponse.messageOnly("Coupon deleted successfully"));
     }
 }
 

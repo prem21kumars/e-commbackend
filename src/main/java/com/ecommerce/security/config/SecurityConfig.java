@@ -111,8 +111,10 @@ public class SecurityConfig {
                                 "/uploads/**"
                         ).permitAll()
 
-                        // Public Coupon validation, Store GST settings & Shipment tracking
+                        // Public Coupon validation, active coupons, Store GST settings & Shipment tracking
                         .requestMatchers(
+                                "/api/v1/coupons/active",
+                                "/api/coupons/active",
                                 "/api/v1/coupons/validate",
                                 "/api/coupons/validate",
                                 "/api/v1/settings/gst",

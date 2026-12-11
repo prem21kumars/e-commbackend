@@ -18,7 +18,6 @@ import java.time.Instant;
 @AllArgsConstructor
 public class CreateCouponRequest {
 
-    @NotBlank(message = "Coupon code is required")
     private String code;
 
     @NotNull(message = "Discount type is required")
@@ -38,6 +37,9 @@ public class CreateCouponRequest {
 
     @Builder.Default
     private int perUserLimit = 1;
+
+    @Builder.Default
+    private boolean active = true;
 
     @NotNull(message = "Start date is required")
     private Instant startDate;
