@@ -19,6 +19,7 @@ public class ShipmentDto {
     private String orderNumber;
     private String carrier;
     private String trackingNumber;
+    private String trackingUrl;
     private ShipmentStatus status;
     private String shippingMethod;
     private Instant shippedAt;

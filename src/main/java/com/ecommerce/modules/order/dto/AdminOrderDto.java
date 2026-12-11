@@ -33,6 +33,11 @@ public class AdminOrderDto {
     private List<OrderItemDto> items;
     private String paymentMethod;
     private String paymentStatus;
+    private Long shipmentId;
+    private String carrier;
+    private String trackingNumber;
+    private String trackingUrl;
+    private String shipmentStatus;
     private Instant createdAt;
 }
 

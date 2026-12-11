@@ -20,6 +20,8 @@ public class CreateShipmentRequest {
     @NotBlank(message = "Tracking number is required")
     private String trackingNumber;
 
+    private String trackingUrl;
+
     @Builder.Default
     private String shippingMethod = "STANDARD";
 

@@ -20,6 +20,11 @@ public class OrderSummaryDto {
     private int itemCount;
     private BigDecimal totalAmount;
     private String currency;
+    private Long shipmentId;
+    private String carrier;
+    private String trackingNumber;
+    private String trackingUrl;
+    private String shipmentStatus;
     private Instant createdAt;
 }
 

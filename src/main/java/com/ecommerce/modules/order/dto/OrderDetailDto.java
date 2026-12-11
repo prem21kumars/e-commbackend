@@ -36,5 +36,10 @@ public class OrderDetailDto {
     private String razorpayOrderId;
     private String paymentMethod;
     private String paymentStatus;
+    private Long shipmentId;
+    private String carrier;
+    private String trackingNumber;
+    private String trackingUrl;
+    private String shipmentStatus;
 }
 

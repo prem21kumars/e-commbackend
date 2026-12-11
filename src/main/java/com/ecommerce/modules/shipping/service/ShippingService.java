@@ -42,6 +42,7 @@ public class ShippingService {
                 .order(order)
                 .carrier(request.getCarrier().trim())
                 .trackingNumber(request.getTrackingNumber().trim())
+                .trackingUrl(request.getTrackingUrl() != null && !request.getTrackingUrl().isBlank() ? request.getTrackingUrl().trim() : null)
                 .status(ShipmentStatus.CREATED)
                 .shippingMethod(request.getShippingMethod())
                 .estimatedDelivery(request.getEstimatedDelivery())
@@ -57,6 +58,94 @@ public class ShippingService {
                 .statusDescription("Shipment created with carrier " + request.getCarrier())
                 .build();
         trackingRepository.save(event);
+
+        return mapToDto(savedShipment);
+    }
+
+    @Transactional
+    public ShipmentDto upsertOrderTracking(String idOrOrderNumber, UpdateOrderTrackingRequest request) {
+        Order order;
+        try {
+            Long numericId = Long.parseLong(idOrOrderNumber);
+            order = orderRepository.findById(numericId)
+                    .orElseGet(() -> orderRepository.findByOrderNumber(idOrOrderNumber)
+                            .orElseThrow(() -> new ResourceNotFoundException("Order", "id or orderNumber", idOrOrderNumber)));
+        } catch (NumberFormatException e) {
+            order = orderRepository.findByOrderNumber(idOrOrderNumber)
+                    .orElseThrow(() -> new ResourceNotFoundException("Order", "orderNumber", idOrOrderNumber));
+        }
+
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            throw new BadRequestException("Cannot add delivery tracking to a cancelled order");
+        }
+
+        String rawTrackNum = request.getTrackingNumber() != null ? request.getTrackingNumber().trim() : "";
+        String rawTrackUrl = request.getTrackingUrl() != null ? request.getTrackingUrl().trim() : "";
+        if (rawTrackNum.isBlank() && rawTrackUrl.isBlank()) {
+            throw new BadRequestException("Please enter a Tracking ID or Tracking URL");
+        }
+
+        String carrier = (request.getCarrier() != null && !request.getCarrier().isBlank())
+                ? request.getCarrier().trim()
+                : "Courier";
+        String finalTrackingNumber = !rawTrackNum.isBlank() ? rawTrackNum : ("TRK-" + order.getOrderNumber());
+
+        Shipment shipment = shipmentRepository.findByOrderId(order.getId()).orElse(null);
+        boolean isNew = (shipment == null);
+        if (isNew) {
+            shipment = Shipment.builder()
+                    .order(order)
+                    .carrier(carrier)
+                    .trackingNumber(finalTrackingNumber)
+                    .trackingUrl(!rawTrackUrl.isBlank() ? rawTrackUrl : null)
+                    .status(ShipmentStatus.IN_TRANSIT)
+                    .shippingMethod("STANDARD")
+                    .shippedAt(Instant.now())
+                    .build();
+        } else {
+            shipment.setCarrier(carrier);
+            shipment.setTrackingNumber(finalTrackingNumber);
+            shipment.setTrackingUrl(!rawTrackUrl.isBlank() ? rawTrackUrl : null);
+            shipment.setUpdatedAt(Instant.now());
+            if (shipment.getShippedAt() == null) {
+                shipment.setShippedAt(Instant.now());
+            }
+        }
+
+        if (request.getStatus() != null) {
+            order.setStatus(request.getStatus());
+            if (request.getStatus() == OrderStatus.DELIVERED) {
+                shipment.setStatus(ShipmentStatus.DELIVERED);
+                shipment.setDeliveredAt(Instant.now());
+            } else if (request.getStatus() == OrderStatus.OUT_FOR_DELIVERY) {
+                shipment.setStatus(ShipmentStatus.OUT_FOR_DELIVERY);
+            } else if (request.getStatus() == OrderStatus.SHIPPED) {
+                shipment.setStatus(ShipmentStatus.IN_TRANSIT);
+            }
+        } else if (order.getStatus() == OrderStatus.CONFIRMED
+                || order.getStatus() == OrderStatus.PENDING
+                || order.getStatus() == OrderStatus.PAYMENT_PENDING
+                || order.getStatus() == OrderStatus.PROCESSING) {
+            order.setStatus(OrderStatus.SHIPPED);
+            shipment.setStatus(ShipmentStatus.IN_TRANSIT);
+        }
+
+        Shipment savedShipment = shipmentRepository.save(shipment);
+        order.setShipment(savedShipment);
+        orderRepository.save(order);
+
+        String eventNote = (request.getNotes() != null && !request.getNotes().isBlank())
+                ? request.getNotes().trim()
+                : "Delivery tracking assigned (" + carrier + ": " + finalTrackingNumber + ")";
+        ShipmentTracking event = ShipmentTracking.builder()
+                .shipment(savedShipment)
+                .status(isNew ? "DISPATCHED" : "TRACKING_UPDATED")
+                .statusDescription(eventNote)
+                .build();
+        trackingRepository.save(event);
+
+        log.info("Admin set tracking for order {}: carrier={}, trackingNumber={}, trackingUrl={}",
+                order.getOrderNumber(), carrier, finalTrackingNumber, rawTrackUrl);
 
         return mapToDto(savedShipment);
     }
@@ -129,6 +218,7 @@ public class ShippingService {
                 .orderNumber(s.getOrder().getOrderNumber())
                 .carrier(s.getCarrier())
                 .trackingNumber(s.getTrackingNumber())
+                .trackingUrl(s.getTrackingUrl())
                 .status(s.getStatus())
                 .shippingMethod(s.getShippingMethod())
                 .shippedAt(s.getShippedAt())

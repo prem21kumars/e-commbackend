@@ -31,6 +31,9 @@ public class Shipment {
     @Column(name = "tracking_number", nullable = false, unique = true, length = 100)
     private String trackingNumber;
 
+    @Column(name = "tracking_url", length = 512)
+    private String trackingUrl;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 40)
     @Builder.Default

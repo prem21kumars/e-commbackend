@@ -332,6 +332,21 @@ public class OrderService {
         return mapToDetailDto(saved);
     }
 
+    @Transactional(readOnly = true)
+    public OrderDetailDto getOrderByIdOrNumberForAdmin(String idOrOrderNumber) {
+        Order order;
+        try {
+            Long numericId = Long.parseLong(idOrOrderNumber);
+            order = orderRepository.findById(numericId)
+                    .orElseGet(() -> orderRepository.findByOrderNumber(idOrOrderNumber)
+                            .orElseThrow(() -> new ResourceNotFoundException("Order", "id or orderNumber", idOrOrderNumber)));
+        } catch (NumberFormatException e) {
+            order = orderRepository.findByOrderNumber(idOrOrderNumber)
+                    .orElseThrow(() -> new ResourceNotFoundException("Order", "orderNumber", idOrOrderNumber));
+        }
+        return mapToDetailDto(order);
+    }
+
     @Transactional
     public OrderDetailDto updateOrderStatusByAdmin(Long orderId, OrderStatus newStatus, String notes) {
         return updateOrderStatusByAdmin(String.valueOf(orderId), newStatus, notes);
@@ -351,6 +366,8 @@ public class OrderService {
             paymentStatus = p.getStatus() != null ? p.getStatus().name() : "PENDING";
         }
 
+        var shipment = order.getShipment();
+
         return AdminOrderDto.builder()
                 .id(order.getId())
                 .orderNumber(order.getOrderNumber())
@@ -369,6 +386,11 @@ public class OrderService {
                 .shippingAddressSnapshot(order.getShippingAddressSnapshot())
                 .paymentMethod(paymentMethod)
                 .paymentStatus(paymentStatus)
+                .shipmentId(shipment != null ? shipment.getId() : null)
+                .carrier(shipment != null ? shipment.getCarrier() : null)
+                .trackingNumber(shipment != null ? shipment.getTrackingNumber() : null)
+                .trackingUrl(shipment != null ? shipment.getTrackingUrl() : null)
+                .shipmentStatus(shipment != null && shipment.getStatus() != null ? shipment.getStatus().name() : null)
                 .createdAt(order.getCreatedAt())
                 .build();
     }
@@ -380,6 +402,7 @@ public class OrderService {
     }
 
     private OrderSummaryDto mapToSummaryDto(Order order) {
+        var shipment = order.getShipment();
         return OrderSummaryDto.builder()
                 .id(order.getId())
                 .orderNumber(order.getOrderNumber())
@@ -387,6 +410,11 @@ public class OrderService {
                 .itemCount(order.getItems() != null ? order.getItems().size() : 0)
                 .totalAmount(order.getTotalAmount())
                 .currency(order.getCurrency())
+                .shipmentId(shipment != null ? shipment.getId() : null)
+                .carrier(shipment != null ? shipment.getCarrier() : null)
+                .trackingNumber(shipment != null ? shipment.getTrackingNumber() : null)
+                .trackingUrl(shipment != null ? shipment.getTrackingUrl() : null)
+                .shipmentStatus(shipment != null && shipment.getStatus() != null ? shipment.getStatus().name() : null)
                 .createdAt(order.getCreatedAt())
                 .build();
     }
@@ -424,6 +452,8 @@ public class OrderService {
             paymentStatus = p.getStatus() != null ? p.getStatus().name() : "PENDING";
         }
 
+        var shipment = order.getShipment();
+
         return OrderDetailDto.builder()
                 .id(order.getId())
                 .orderNumber(order.getOrderNumber())
@@ -446,6 +476,11 @@ public class OrderService {
                 .razorpayOrderId(razorpayOrderId)
                 .paymentMethod(paymentMethod)
                 .paymentStatus(paymentStatus)
+                .shipmentId(shipment != null ? shipment.getId() : null)
+                .carrier(shipment != null ? shipment.getCarrier() : null)
+                .trackingNumber(shipment != null ? shipment.getTrackingNumber() : null)
+                .trackingUrl(shipment != null ? shipment.getTrackingUrl() : null)
+                .shipmentStatus(shipment != null && shipment.getStatus() != null ? shipment.getStatus().name() : null)
                 .build();
     }
 }
