@@ -63,6 +63,8 @@ pipeline {
                         --restart unless-stopped \
                         --network "$DOCKER_NETWORK" \
                         -p "$APP_PORT:8002" \
+                        -v ecomm_uploads:/app/uploads \
+                        -e UPLOAD_DIR=/app/uploads \
                         -e SPRING_DATASOURCE_URL="$DB_URL" \
                         -e SPRING_DATASOURCE_USERNAME="$DB_USER" \
                         -e SPRING_DATASOURCE_PASSWORD="$DB_PASSWORD" \

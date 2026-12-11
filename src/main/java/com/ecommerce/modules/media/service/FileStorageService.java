@@ -37,7 +37,7 @@ public class FileStorageService {
     );
     private static final long MAX_FILE_SIZE_BYTES = 5L * 1024 * 1024; // 5 MB
 
-    private final Path uploadRootPath;
+    private Path uploadRootPath;
 
     public FileStorageService(@Value("${app.upload.dir:uploads}") String uploadDir) {
         this.uploadRootPath = Paths.get(uploadDir).toAbsolutePath().normalize();
@@ -46,11 +46,25 @@ public class FileStorageService {
     @PostConstruct
     public void init() {
         try {
-            for (String folder : ALLOWED_FOLDERS) {
-                Files.createDirectories(uploadRootPath.resolve(folder));
-            }
+            createRequiredFolders(uploadRootPath);
         } catch (IOException ex) {
-            throw new IllegalStateException("Could not initialize upload directories", ex);
+            Path fallbackPath = Paths.get(System.getProperty("java.io.tmpdir"), "ecomm-uploads")
+                    .toAbsolutePath()
+                    .normalize();
+            log.warn("Could not initialize upload directories at {} ({}). Falling back to {}",
+                    uploadRootPath, ex.getMessage(), fallbackPath);
+            this.uploadRootPath = fallbackPath;
+            try {
+                createRequiredFolders(this.uploadRootPath);
+            } catch (IOException fallbackEx) {
+                throw new IllegalStateException("Could not initialize upload directories", fallbackEx);
+            }
+        }
+    }
+
+    private void createRequiredFolders(Path rootPath) throws IOException {
+        for (String folder : ALLOWED_FOLDERS) {
+            Files.createDirectories(rootPath.resolve(folder));
         }
     }
 

@@ -23,15 +23,18 @@ RUN java -Djarmode=layertools -jar *.jar extract
 FROM eclipse-temurin:21-jre-jammy AS runtime
 WORKDIR /app
 
-# Run as non-root unprivileged user
-RUN groupadd -r spring && useradd -r -g spring spring
-USER spring:spring
+# Run as non-root unprivileged user and ensure upload directories are writable
+RUN groupadd -r spring && useradd -r -g spring spring \
+    && mkdir -p /app/uploads/categories /app/uploads/products /app/uploads/general \
+    && chown -R spring:spring /app
 
 # Copy layered spring components
-COPY --from=builder /workspace/target/dependencies/ ./
-COPY --from=builder /workspace/target/spring-boot-loader/ ./
-COPY --from=builder /workspace/target/snapshot-dependencies/ ./
-COPY --from=builder /workspace/target/application/ ./
+COPY --from=builder --chown=spring:spring /workspace/target/dependencies/ ./
+COPY --from=builder --chown=spring:spring /workspace/target/spring-boot-loader/ ./
+COPY --from=builder --chown=spring:spring /workspace/target/snapshot-dependencies/ ./
+COPY --from=builder --chown=spring:spring /workspace/target/application/ ./
+
+USER spring:spring
 
 # High-concurrency JVM performance tuning for 16-vCPU, 32GB RAM Hostinger VPS
 ENV JAVA_TOOL_OPTIONS="\
