@@ -26,6 +26,7 @@ import com.ecommerce.modules.payment.entity.PaymentStatus;
 import com.ecommerce.modules.payment.repository.PaymentRepository;
 import com.ecommerce.modules.product.entity.Product;
 import com.ecommerce.modules.product.entity.ProductImage;
+import com.ecommerce.modules.product.entity.ProductStatus;
 import com.ecommerce.modules.settings.service.StoreTaxSettingsService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -130,6 +131,9 @@ public class OrderService {
 
         for (CartItem cartItem : itemsToOrder) {
             Product product = cartItem.getProduct();
+            if (product.getStatus() != ProductStatus.PUBLISHED) {
+                throw new BadRequestException("Product '" + product.getName() + "' is currently Inactive and cannot be checked out");
+            }
             if (product.getCategory() != null && !product.getCategory().isActive()) {
                 throw new BadRequestException("Product '" + product.getName() + "' belongs to a category that is currently Out of Stock");
             }

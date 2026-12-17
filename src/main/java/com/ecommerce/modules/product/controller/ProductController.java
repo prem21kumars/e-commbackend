@@ -6,6 +6,7 @@ import com.ecommerce.modules.product.dto.CreateProductRequest;
 import com.ecommerce.modules.product.dto.ProductDetailDto;
 import com.ecommerce.modules.product.dto.ProductSummaryDto;
 import com.ecommerce.modules.product.dto.UpdateProductRequest;
+import com.ecommerce.modules.product.dto.UpdateProductStatusRequest;
 import com.ecommerce.modules.product.entity.ProductStatus;
 import com.ecommerce.modules.product.service.ProductService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -78,6 +79,38 @@ public class ProductController {
     public ResponseEntity<ApiResponse<List<ProductSummaryDto>>> getFeaturedProducts() {
         List<ProductSummaryDto> featured = productService.getFeaturedProducts();
         return ResponseEntity.ok(ApiResponse.success(featured));
+    }
+
+    @GetMapping("/admin/products")
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+    @Operation(summary = "List All Products (Admin)", description = "Lists both active (PUBLISHED) and inactive (DRAFT) catalog products for admin management")
+    public ResponseEntity<ApiResponse<PagedResponse<ProductSummaryDto>>> getAdminProducts(
+            @RequestParam(required = false) ProductStatus status,
+            @RequestParam(required = false) Long categoryId,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "100") int size,
+            @RequestParam(defaultValue = "createdAt") String sortBy,
+            @RequestParam(defaultValue = "desc") String direction
+    ) {
+        Sort sort = direction.equalsIgnoreCase("asc") ? Sort.by(sortBy).ascending() : Sort.by(sortBy).descending();
+        Pageable pageable = PageRequest.of(page, size, sort);
+        PagedResponse<ProductSummaryDto> response = productService.getAdminProducts(status, categoryId, search, pageable);
+        return ResponseEntity.ok(ApiResponse.success(response));
+    }
+
+    @PatchMapping("/admin/products/{id}/status")
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+    @Operation(summary = "Toggle Product Active/Inactive Status (Admin)", description = "Switches product between Active (PUBLISHED) and Inactive (DRAFT)")
+    public ResponseEntity<ApiResponse<ProductDetailDto>> updateProductStatus(
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateProductStatusRequest request
+    ) {
+        ProductDetailDto updated = productService.updateProductStatus(id, Boolean.TRUE.equals(request.getActive()));
+        String msg = Boolean.TRUE.equals(request.getActive())
+                ? "Product activated (Published)"
+                : "Product deactivated (Inactive / Out of Stock)";
+        return ResponseEntity.ok(ApiResponse.success(msg, updated));
     }
 
     @PostMapping("/admin/products")

@@ -135,7 +135,12 @@ public class CartService {
         CartItem item = cartItemRepository.findByIdAndCartUserId(cartItemId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Cart item", "id", cartItemId));
 
-        item.setSelected(Boolean.TRUE.equals(selected));
+        boolean nextSelected = Boolean.TRUE.equals(selected);
+        if (nextSelected && !isCartItemActive(item)) {
+            throw new BadRequestException("Inactive or unavailable product cannot be selected for checkout");
+        }
+
+        item.setSelected(nextSelected);
         cartItemRepository.save(item);
         return mapToCartDto(item.getCart());
     }
@@ -151,7 +156,7 @@ public class CartService {
         List<CartItem> changed = new ArrayList<>();
         for (CartItem item : cart.getItems()) {
             if (targetIds == null || targetIds.contains(item.getId())) {
-                item.setSelected(nextSelected);
+                item.setSelected(nextSelected && isCartItemActive(item));
                 changed.add(item);
             }
         }
@@ -159,6 +164,12 @@ public class CartService {
             cartItemRepository.saveAll(changed);
         }
         return mapToCartDto(cart);
+    }
+
+    private boolean isCartItemActive(CartItem item) {
+        Product p = item.getProduct();
+        if (p == null || p.getStatus() != ProductStatus.PUBLISHED) return false;
+        return p.getCategory() == null || p.getCategory().isActive();
     }
 
     @Transactional
@@ -211,6 +222,15 @@ public class CartService {
                     BigDecimal currentUnitPrice = p.getEffectivePrice(); // Fresh authoritative price
                     BigDecimal totalPrice = currentUnitPrice.multiply(BigDecimal.valueOf(item.getQuantity()));
 
+                    boolean productActive = p.getStatus() == ProductStatus.PUBLISHED;
+                    boolean categoryActive = p.getCategory() == null || p.getCategory().isActive();
+                    String unavailableReason = null;
+                    if (!productActive) {
+                        unavailableReason = "Product is currently Inactive (Out of Stock)";
+                    } else if (!categoryActive) {
+                        unavailableReason = "Category '" + p.getCategory().getName() + "' is currently Inactive";
+                    }
+
                     return CartItemDto.builder()
                             .id(item.getId())
                             .productId(p.getId())
@@ -222,7 +242,10 @@ public class CartService {
                             .unitPrice(currentUnitPrice)
                             .totalPrice(totalPrice)
                             .availableStock(available)
-                            .inStock(available >= item.getQuantity())
+                            .inStock(available >= item.getQuantity() && productActive && categoryActive)
+                            .productActive(productActive)
+                            .categoryActive(categoryActive)
+                            .unavailableReason(unavailableReason)
                             .selected(item.isSelected())
                             .build();
                 })
@@ -231,6 +254,11 @@ public class CartService {
         List<CartItemDto> selectedDtos = itemDtos.stream()
                 .filter(CartItemDto::isSelected)
                 .collect(Collectors.toList());
+
+        boolean hasInactiveItems = itemDtos.stream()
+                .anyMatch(dto -> !dto.isProductActive() || !dto.isCategoryActive());
+        boolean hasInactiveSelectedItems = selectedDtos.stream()
+                .anyMatch(dto -> !dto.isProductActive() || !dto.isCategoryActive());
 
         BigDecimal subtotal = selectedDtos.stream()
                 .map(CartItemDto::getTotalPrice)
@@ -286,6 +314,8 @@ public class CartService {
                 .estimatedShipping(shippingFee)
                 .totalAmount(total)
                 .allItemsInStock(allInStock)
+                .hasInactiveItems(hasInactiveItems)
+                .hasInactiveSelectedItems(hasInactiveSelectedItems)
                 .build();
     }
 }

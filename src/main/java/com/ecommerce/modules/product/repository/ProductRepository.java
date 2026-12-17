@@ -59,6 +59,19 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
             Pageable pageable
     );
 
+    @Query("SELECT p FROM Product p " +
+            "WHERE p.status <> com.ecommerce.modules.product.entity.ProductStatus.ARCHIVED " +
+            "AND (:status IS NULL OR p.status = :status) " +
+            "AND (:categoryId IS NULL OR p.category.id = :categoryId) " +
+            "AND (:search IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', :search, '%')) " +
+            "     OR LOWER(p.sku) LIKE LOWER(CONCAT('%', :search, '%')))")
+    Page<Product> searchAdminProducts(
+            @Param("status") ProductStatus status,
+            @Param("categoryId") Long categoryId,
+            @Param("search") String search,
+            Pageable pageable
+    );
+
     List<Product> findTop8ByFeaturedTrueAndStatusOrderByCreatedAtDesc(ProductStatus status);
 
     List<Product> findTop4ByCategoryIdAndIdNotAndStatus(Long categoryId, Long productId, ProductStatus status);

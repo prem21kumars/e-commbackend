@@ -84,6 +84,48 @@ public class ProductService {
     }
 
     @Transactional(readOnly = true)
+    public PagedResponse<ProductSummaryDto> getAdminProducts(
+            ProductStatus status,
+            Long categoryId,
+            String search,
+            Pageable pageable
+    ) {
+        Page<Product> productPage = productRepository.searchAdminProducts(
+                status,
+                categoryId,
+                search,
+                pageable
+        );
+
+        List<ProductSummaryDto> dtos = productPage.getContent().stream()
+                .map(this::mapToSummaryDto)
+                .collect(Collectors.toList());
+
+        return PagedResponse.<ProductSummaryDto>builder()
+                .content(dtos)
+                .pageNumber(productPage.getNumber())
+                .pageSize(productPage.getSize())
+                .totalElements(productPage.getTotalElements())
+                .totalPages(productPage.getTotalPages())
+                .isFirst(productPage.isFirst())
+                .isLast(productPage.isLast())
+                .hasNext(productPage.hasNext())
+                .hasPrevious(productPage.hasPrevious())
+                .build();
+    }
+
+    @Transactional
+    @CacheEvict(value = "products", allEntries = true)
+    public ProductDetailDto updateProductStatus(Long id, boolean active) {
+        Product product = productRepository.findByIdWithDetails(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Product", "id", id));
+        product.setStatus(active ? ProductStatus.PUBLISHED : ProductStatus.DRAFT);
+        Product saved = productRepository.save(product);
+        log.info("Product '{}' (id={}) status updated to {}", saved.getName(), id, saved.getStatus());
+        return mapToDetailDto(saved, Collections.emptyList());
+    }
+
+    @Transactional(readOnly = true)
     @Cacheable(value = "products", key = "#slug")
     public ProductDetailDto getProductBySlug(String slug) {
         Product product = productRepository.findPublishedBySlugWithDetails(slug)

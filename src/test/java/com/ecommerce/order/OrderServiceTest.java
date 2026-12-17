@@ -20,6 +20,7 @@ import com.ecommerce.modules.order.repository.OrderItemRepository;
 import com.ecommerce.modules.order.repository.OrderRepository;
 import com.ecommerce.modules.order.service.OrderService;
 import com.ecommerce.modules.product.entity.Product;
+import com.ecommerce.modules.product.entity.ProductStatus;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ecommerce.modules.payment.repository.PaymentRepository;
 import com.ecommerce.modules.settings.service.StoreTaxSettingsService;
@@ -85,6 +86,7 @@ class OrderServiceTest {
                 .name("Wooden Toy Train")
                 .sku("TOY-TRN-01")
                 .basePrice(new BigDecimal("1500.00"))
+                .status(ProductStatus.PUBLISHED)
                 .images(new ArrayList<>())
                 .build();
 
@@ -191,6 +193,7 @@ class OrderServiceTest {
                 .name("Solar Planet Kit")
                 .sku("TOY-SOL-02")
                 .basePrice(new BigDecimal("800.00"))
+                .status(ProductStatus.PUBLISHED)
                 .images(new ArrayList<>())
                 .build();
 
@@ -224,6 +227,40 @@ class OrderServiceTest {
         assertEquals(51L, cart.getItems().getFirst().getId());
         verify(cartItemRepository, never()).deleteByCartId(any());
         verify(cartItemRepository).deleteAllByIdInBatch(List.of(50L));
+    }
+
+    @Test
+    @DisplayName("Rejects checkout when selected cart item is Inactive (DRAFT/ARCHIVED)")
+    void testCreateOrderRejectsInactiveProduct() {
+        Product inactiveProduct = Product.builder()
+                .id(300L)
+                .name("Discontinued Puzzle")
+                .sku("TOY-INA-03")
+                .basePrice(new BigDecimal("700.00"))
+                .status(ProductStatus.DRAFT)
+                .build();
+
+        CartItem inactiveItem = CartItem.builder()
+                .id(52L)
+                .product(inactiveProduct)
+                .quantity(1)
+                .unitPrice(new BigDecimal("700.00"))
+                .selected(true)
+                .build();
+        cart.setItems(new ArrayList<>(List.of(inactiveItem)));
+
+        CreateOrderRequest req = CreateOrderRequest.builder()
+                .shippingAddressId(10L)
+                .paymentMethod("CASH_ON_DELIVERY")
+                .build();
+
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(cartRepository.findByUserIdWithItems(1L)).thenReturn(Optional.of(cart));
+        when(addressRepository.findByIdAndUserId(10L, 1L)).thenReturn(Optional.of(address));
+
+        BadRequestException ex = assertThrows(BadRequestException.class, () -> orderService.createOrder(1L, req));
+        assertTrue(ex.getMessage().contains("Inactive"));
+        verify(orderRepository, never()).save(any());
     }
 }
 

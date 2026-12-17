@@ -27,5 +27,7 @@ public class CartDto {
     private BigDecimal estimatedShipping;
     private BigDecimal totalAmount;
     private boolean allItemsInStock;
+    private boolean hasInactiveItems;
+    private boolean hasInactiveSelectedItems;
 }
 
