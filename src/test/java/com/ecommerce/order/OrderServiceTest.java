@@ -13,6 +13,7 @@ import com.ecommerce.modules.customer.repository.CustomerAddressRepository;
 import com.ecommerce.modules.inventory.service.InventoryService;
 import com.ecommerce.modules.order.dto.CancelOrderRequest;
 import com.ecommerce.modules.order.dto.CreateOrderRequest;
+import com.ecommerce.modules.order.dto.DirectOrderItemRequest;
 import com.ecommerce.modules.order.dto.OrderDetailDto;
 import com.ecommerce.modules.order.entity.Order;
 import com.ecommerce.modules.order.entity.OrderStatus;
@@ -21,6 +22,7 @@ import com.ecommerce.modules.order.repository.OrderRepository;
 import com.ecommerce.modules.order.service.OrderService;
 import com.ecommerce.modules.product.entity.Product;
 import com.ecommerce.modules.product.entity.ProductStatus;
+import com.ecommerce.modules.product.repository.ProductRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ecommerce.modules.payment.repository.PaymentRepository;
 import com.ecommerce.modules.settings.service.StoreTaxSettingsService;
@@ -67,6 +69,8 @@ class OrderServiceTest {
     private ObjectMapper objectMapper;
     @Mock
     private StoreTaxSettingsService taxSettingsService;
+    @Mock
+    private ProductRepository productRepository;
 
     @InjectMocks
     private OrderService orderService;
@@ -261,6 +265,35 @@ class OrderServiceTest {
         BadRequestException ex = assertThrows(BadRequestException.class, () -> orderService.createOrder(1L, req));
         assertTrue(ex.getMessage().contains("Inactive"));
         verify(orderRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Buy It Now direct order succeeds without reading or clearing shopping cart")
+    void testDirectBuyNowOrderPreservesCart() throws Exception {
+        CreateOrderRequest req = CreateOrderRequest.builder()
+                .shippingAddressId(10L)
+                .paymentMethod("CASH_ON_DELIVERY")
+                .directItems(List.of(DirectOrderItemRequest.builder().productId(100L).quantity(2).build()))
+                .build();
+
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(productRepository.findById(100L)).thenReturn(Optional.of(product));
+        when(addressRepository.findByIdAndUserId(10L, 1L)).thenReturn(Optional.of(address));
+        when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+        when(inventoryService.reserveStock(eq(100L), eq(2), isNull())).thenReturn("res-direct");
+        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> {
+            Order o = inv.getArgument(0);
+            o.setId(901L);
+            return o;
+        });
+
+        OrderDetailDto result = orderService.createOrder(1L, req);
+
+        assertNotNull(result);
+        assertEquals(new BigDecimal("3000.00"), result.getSubtotal());
+        verify(cartRepository, never()).findByUserIdWithItems(any());
+        verify(cartItemRepository, never()).deleteByCartId(any());
+        verify(cartItemRepository, never()).deleteAllByIdInBatch(any());
     }
 }
 

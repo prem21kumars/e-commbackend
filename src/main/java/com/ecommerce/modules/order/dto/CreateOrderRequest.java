@@ -1,5 +1,6 @@
 package com.ecommerce.modules.order.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -26,5 +27,8 @@ public class CreateOrderRequest {
     private List<Long> selectedProductIds;
 
     private List<Long> selectedCartItemIds;
+
+    @Valid
+    private List<DirectOrderItemRequest> directItems;
 }
 

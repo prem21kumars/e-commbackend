@@ -1,5 +1,6 @@
 package com.ecommerce.modules.order.controller;
 
+import com.ecommerce.common.exception.BadRequestException;
 import com.ecommerce.common.response.ApiResponse;
 import com.ecommerce.common.response.PagedResponse;
 import com.ecommerce.modules.order.dto.*;
@@ -35,6 +36,20 @@ public class OrderController {
     ) {
         OrderDetailDto order = orderService.createOrder(principal.getId(), request);
         return new ResponseEntity<>(ApiResponse.success("Order created successfully", order), HttpStatus.CREATED);
+    }
+
+    @PostMapping("/direct")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Buy It Now (Direct Order)", description = "Creates an order directly for one or more specified products without modifying the customer's shopping cart")
+    public ResponseEntity<ApiResponse<OrderDetailDto>> createDirectOrder(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody CreateOrderRequest request
+    ) {
+        if (request.getDirectItems() == null || request.getDirectItems().isEmpty()) {
+            throw new BadRequestException("At least one product item is required for Buy It Now checkout");
+        }
+        OrderDetailDto order = orderService.createOrder(principal.getId(), request);
+        return new ResponseEntity<>(ApiResponse.success("Direct order placed successfully", order), HttpStatus.CREATED);
     }
 
     @GetMapping

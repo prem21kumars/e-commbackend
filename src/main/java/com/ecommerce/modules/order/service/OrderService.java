@@ -27,6 +27,7 @@ import com.ecommerce.modules.payment.repository.PaymentRepository;
 import com.ecommerce.modules.product.entity.Product;
 import com.ecommerce.modules.product.entity.ProductImage;
 import com.ecommerce.modules.product.entity.ProductStatus;
+import com.ecommerce.modules.product.repository.ProductRepository;
 import com.ecommerce.modules.settings.service.StoreTaxSettingsService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -65,44 +66,66 @@ public class OrderService {
     private final ObjectMapper objectMapper;
     private final PaymentRepository paymentRepository;
     private final StoreTaxSettingsService taxSettingsService;
+    private final ProductRepository productRepository;
 
     private final SecureRandom secureRandom = new SecureRandom();
+
+    private record OrderLineSpec(Product product, int quantity) {}
 
     @Transactional
     public OrderDetailDto createOrder(Long userId, CreateOrderRequest request) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
 
-        Cart cart = cartRepository.findByUserIdWithItems(userId)
-                .orElseThrow(() -> new BadRequestException("Shopping cart is empty"));
+        boolean isDirectPurchase = request.getDirectItems() != null && !request.getDirectItems().isEmpty();
+        Cart cart = null;
+        List<CartItem> itemsToOrder = List.of();
+        List<OrderLineSpec> orderLineSpecs = new ArrayList<>();
 
-        if (cart.getItems() == null || cart.getItems().isEmpty()) {
-            throw new BadRequestException("Cannot create an order from an empty shopping cart");
-        }
-
-        List<CartItem> itemsToOrder;
-        if (request.getSelectedCartItemIds() != null && !request.getSelectedCartItemIds().isEmpty()) {
-            Set<Long> selectedItemIds = new HashSet<>(request.getSelectedCartItemIds());
-            itemsToOrder = cart.getItems().stream()
-                    .filter(ci -> ci.getId() != null && selectedItemIds.contains(ci.getId()))
-                    .collect(Collectors.toList());
-            if (itemsToOrder.isEmpty()) {
-                throw new BadRequestException("Selected cart items were not found in your shopping cart");
-            }
-        } else if (request.getSelectedProductIds() != null && !request.getSelectedProductIds().isEmpty()) {
-            Set<Long> selectedProdIds = new HashSet<>(request.getSelectedProductIds());
-            itemsToOrder = cart.getItems().stream()
-                    .filter(ci -> ci.getProduct() != null && selectedProdIds.contains(ci.getProduct().getId()))
-                    .collect(Collectors.toList());
-            if (itemsToOrder.isEmpty()) {
-                throw new BadRequestException("Selected products were not found in your shopping cart");
+        if (isDirectPurchase) {
+            for (DirectOrderItemRequest directItem : request.getDirectItems()) {
+                int qty = directItem.getQuantity() != null ? directItem.getQuantity() : 1;
+                if (qty < 1) {
+                    throw new BadRequestException("Quantity must be at least 1");
+                }
+                Product product = productRepository.findById(directItem.getProductId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Product", "id", directItem.getProductId()));
+                orderLineSpecs.add(new OrderLineSpec(product, qty));
             }
         } else {
-            itemsToOrder = cart.getItems().stream()
-                    .filter(CartItem::isSelected)
-                    .collect(Collectors.toList());
-            if (itemsToOrder.isEmpty()) {
-                throw new BadRequestException("Please select at least one product in your cart to place an order");
+            cart = cartRepository.findByUserIdWithItems(userId)
+                    .orElseThrow(() -> new BadRequestException("Shopping cart is empty"));
+
+            if (cart.getItems() == null || cart.getItems().isEmpty()) {
+                throw new BadRequestException("Cannot create an order from an empty shopping cart");
+            }
+
+            if (request.getSelectedCartItemIds() != null && !request.getSelectedCartItemIds().isEmpty()) {
+                Set<Long> selectedItemIds = new HashSet<>(request.getSelectedCartItemIds());
+                itemsToOrder = cart.getItems().stream()
+                        .filter(ci -> ci.getId() != null && selectedItemIds.contains(ci.getId()))
+                        .collect(Collectors.toList());
+                if (itemsToOrder.isEmpty()) {
+                    throw new BadRequestException("Selected cart items were not found in your shopping cart");
+                }
+            } else if (request.getSelectedProductIds() != null && !request.getSelectedProductIds().isEmpty()) {
+                Set<Long> selectedProdIds = new HashSet<>(request.getSelectedProductIds());
+                itemsToOrder = cart.getItems().stream()
+                        .filter(ci -> ci.getProduct() != null && selectedProdIds.contains(ci.getProduct().getId()))
+                        .collect(Collectors.toList());
+                if (itemsToOrder.isEmpty()) {
+                    throw new BadRequestException("Selected products were not found in your shopping cart");
+                }
+            } else {
+                itemsToOrder = cart.getItems().stream()
+                        .filter(CartItem::isSelected)
+                        .collect(Collectors.toList());
+                if (itemsToOrder.isEmpty()) {
+                    throw new BadRequestException("Please select at least one product in your cart to place an order");
+                }
+            }
+            for (CartItem ci : itemsToOrder) {
+                orderLineSpecs.add(new OrderLineSpec(ci.getProduct(), ci.getQuantity()));
             }
         }
 
@@ -129,15 +152,15 @@ public class OrderService {
         BigDecimal subtotal = BigDecimal.ZERO;
         List<OrderItem> orderItems = new ArrayList<>();
 
-        for (CartItem cartItem : itemsToOrder) {
-            Product product = cartItem.getProduct();
+        for (OrderLineSpec line : orderLineSpecs) {
+            Product product = line.product();
             if (product.getStatus() != ProductStatus.PUBLISHED) {
                 throw new BadRequestException("Product '" + product.getName() + "' is currently Inactive and cannot be checked out");
             }
             if (product.getCategory() != null && !product.getCategory().isActive()) {
                 throw new BadRequestException("Product '" + product.getName() + "' belongs to a category that is currently Out of Stock");
             }
-            int qty = cartItem.getQuantity();
+            int qty = line.quantity();
 
             // Reserve stock via pessimistic lock
             String token = inventoryService.reserveStock(product.getId(), qty, null);
@@ -239,17 +262,19 @@ public class OrderService {
         paymentRepository.save(payment);
         savedOrder.getPayments().add(payment);
 
-        // Clear only the ordered items from the user's cart (preserving unselected items)
-        cart.getItems().removeAll(itemsToOrder);
-        if (cart.getItems().isEmpty()) {
-            cartItemRepository.deleteByCartId(cart.getId());
-        } else {
-            List<Long> orderedItemIds = itemsToOrder.stream()
-                    .map(CartItem::getId)
-                    .filter(Objects::nonNull)
-                    .collect(Collectors.toList());
-            if (!orderedItemIds.isEmpty()) {
-                cartItemRepository.deleteAllByIdInBatch(orderedItemIds);
+        // Clear only the ordered items from the user's cart for regular cart checkout (Buy It Now leaves cart untouched)
+        if (!isDirectPurchase && cart != null) {
+            cart.getItems().removeAll(itemsToOrder);
+            if (cart.getItems().isEmpty()) {
+                cartItemRepository.deleteByCartId(cart.getId());
+            } else {
+                List<Long> orderedItemIds = itemsToOrder.stream()
+                        .map(CartItem::getId)
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.toList());
+                if (!orderedItemIds.isEmpty()) {
+                    cartItemRepository.deleteAllByIdInBatch(orderedItemIds);
+                }
             }
         }
 

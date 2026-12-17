@@ -4,11 +4,15 @@ import com.ecommerce.common.response.ApiResponse;
 import com.ecommerce.common.response.PagedResponse;
 import com.ecommerce.modules.product.dto.CreateProductRequest;
 import com.ecommerce.modules.product.dto.ProductDetailDto;
+import com.ecommerce.modules.product.dto.ProductShareResponse;
 import com.ecommerce.modules.product.dto.ProductSummaryDto;
+import com.ecommerce.modules.product.dto.ShareProductRequest;
 import com.ecommerce.modules.product.dto.UpdateProductRequest;
 import com.ecommerce.modules.product.dto.UpdateProductStatusRequest;
 import com.ecommerce.modules.product.entity.ProductStatus;
 import com.ecommerce.modules.product.service.ProductService;
+import com.ecommerce.modules.product.service.ProductShareService;
+import com.ecommerce.security.principal.UserPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -19,6 +23,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -31,6 +36,7 @@ import java.util.List;
 public class ProductController {
 
     private final ProductService productService;
+    private final ProductShareService productShareService;
 
     @GetMapping("/products")
     @Operation(summary = "Search and Filter Products", description = "Paginated catalog browsing with price ranges, category filtering, search, and sorting")
@@ -128,6 +134,27 @@ public class ProductController {
                                                                        @Valid @RequestBody UpdateProductRequest request) {
         ProductDetailDto updated = productService.updateProduct(id, request);
         return ResponseEntity.ok(ApiResponse.success("Product updated successfully", updated));
+    }
+
+    @GetMapping("/products/{id}/share-summary")
+    @Operation(summary = "Get Product Share Summary", description = "Returns canonical share link, share count, and preview metadata")
+    public ResponseEntity<ApiResponse<ProductShareResponse>> getShareSummary(
+            @PathVariable Long id,
+            @RequestParam(required = false) String clientOrigin
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(productShareService.getShareSummary(id, clientOrigin)));
+    }
+
+    @PostMapping("/products/{id}/share")
+    @Operation(summary = "Record Product Share", description = "Logs a customer or guest share event and returns referral share URL and updated count")
+    public ResponseEntity<ApiResponse<ProductShareResponse>> recordProductShare(
+            @PathVariable Long id,
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody(required = false) ShareProductRequest request
+    ) {
+        Long userId = principal != null ? principal.getId() : null;
+        ProductShareResponse response = productShareService.recordShare(id, userId, request);
+        return new ResponseEntity<>(ApiResponse.success("Product share link generated", response), HttpStatus.CREATED);
     }
 
     @DeleteMapping("/admin/products/{id}")
