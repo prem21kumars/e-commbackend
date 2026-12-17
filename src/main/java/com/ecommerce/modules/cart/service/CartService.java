@@ -5,6 +5,8 @@ import com.ecommerce.common.exception.ResourceNotFoundException;
 import com.ecommerce.modules.auth.entity.User;
 import com.ecommerce.modules.auth.repository.UserRepository;
 import com.ecommerce.modules.cart.dto.AddCartItemRequest;
+import com.ecommerce.modules.cart.dto.BatchRemoveCartItemsRequest;
+import com.ecommerce.modules.cart.dto.BulkCartSelectionRequest;
 import com.ecommerce.modules.cart.dto.CartDto;
 import com.ecommerce.modules.cart.dto.CartItemDto;
 import com.ecommerce.modules.cart.dto.UpdateCartItemRequest;
@@ -25,8 +27,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -75,8 +79,9 @@ public class CartService {
                 throw new BadRequestException("Combined quantity (" + newQty + ") exceeds available stock (" + available + ")");
             }
             item.setQuantity(newQty);
-            // Re-sync with current authoritative effective price
+            // Re-sync with current authoritative effective price and select for checkout
             item.setUnitPrice(product.getEffectivePrice());
+            item.setSelected(true);
             cartItemRepository.save(item);
         } else {
             CartItem newItem = CartItem.builder()
@@ -84,6 +89,7 @@ public class CartService {
                     .product(product)
                     .quantity(request.getQuantity())
                     .unitPrice(product.getEffectivePrice())
+                    .selected(true)
                     .build();
             cartItemRepository.save(newItem);
             cart.getItems().add(newItem);
@@ -121,6 +127,53 @@ public class CartService {
         cart.getItems().remove(item);
         cartItemRepository.delete(item);
 
+        return mapToCartDto(cart);
+    }
+
+    @Transactional
+    public CartDto updateItemSelection(Long userId, Long cartItemId, Boolean selected) {
+        CartItem item = cartItemRepository.findByIdAndCartUserId(cartItemId, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Cart item", "id", cartItemId));
+
+        item.setSelected(Boolean.TRUE.equals(selected));
+        cartItemRepository.save(item);
+        return mapToCartDto(item.getCart());
+    }
+
+    @Transactional
+    public CartDto updateBulkSelection(Long userId, BulkCartSelectionRequest request) {
+        Cart cart = getOrCreateCart(userId);
+        boolean nextSelected = Boolean.TRUE.equals(request.getSelected());
+        Set<Long> targetIds = (request.getItemIds() != null && !request.getItemIds().isEmpty())
+                ? new HashSet<>(request.getItemIds())
+                : null;
+
+        List<CartItem> changed = new ArrayList<>();
+        for (CartItem item : cart.getItems()) {
+            if (targetIds == null || targetIds.contains(item.getId())) {
+                item.setSelected(nextSelected);
+                changed.add(item);
+            }
+        }
+        if (!changed.isEmpty()) {
+            cartItemRepository.saveAll(changed);
+        }
+        return mapToCartDto(cart);
+    }
+
+    @Transactional
+    public CartDto removeBatch(Long userId, BatchRemoveCartItemsRequest request) {
+        Cart cart = getOrCreateCart(userId);
+        Set<Long> idsToRemove = new HashSet<>(request.getItemIds());
+
+        List<CartItem> matching = cart.getItems().stream()
+                .filter(i -> idsToRemove.contains(i.getId()))
+                .collect(Collectors.toList());
+
+        if (!matching.isEmpty()) {
+            cart.getItems().removeAll(matching);
+            cartItemRepository.deleteAllInBatch(matching);
+        }
         return mapToCartDto(cart);
     }
 
@@ -170,17 +223,28 @@ public class CartService {
                             .totalPrice(totalPrice)
                             .availableStock(available)
                             .inStock(available >= item.getQuantity())
+                            .selected(item.isSelected())
                             .build();
                 })
                 .collect(Collectors.toList());
 
-        BigDecimal subtotal = itemDtos.stream()
+        List<CartItemDto> selectedDtos = itemDtos.stream()
+                .filter(CartItemDto::isSelected)
+                .collect(Collectors.toList());
+
+        BigDecimal subtotal = selectedDtos.stream()
                 .map(CartItemDto::getTotalPrice)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         int totalQty = itemDtos.stream()
                 .mapToInt(CartItemDto::getQuantity)
                 .sum();
+
+        int selectedQty = selectedDtos.stream()
+                .mapToInt(CartItemDto::getQuantity)
+                .sum();
+
+        boolean allSelected = !itemDtos.isEmpty() && selectedDtos.size() == itemDtos.size();
 
         // Dynamic GST calculation from admin StoreTaxSettings
         GstSettingsDto gstSettings = taxSettingsService != null ? taxSettingsService.getGstSettings() : null;
@@ -204,13 +268,16 @@ public class CartService {
                 : new BigDecimal("99.00");
 
         BigDecimal total = subtotal.add(gstAmount).add(shippingFee);
-        boolean allInStock = itemDtos.stream().allMatch(CartItemDto::isInStock);
+        boolean allInStock = (selectedDtos.isEmpty() ? itemDtos : selectedDtos).stream()
+                .allMatch(CartItemDto::isInStock);
 
         return CartDto.builder()
                 .id(cart.getId())
                 .userId(cart.getUser().getId())
                 .items(itemDtos)
                 .totalQuantity(totalQty)
+                .selectedQuantity(selectedQty)
+                .allSelected(allSelected)
                 .subtotal(subtotal)
                 .gstPercentage(gstPct)
                 .gstAmount(gstAmount)

@@ -121,5 +121,24 @@ class CartServiceTest {
         assertEquals(new BigDecimal("179.82"), res.getGstAmount());
         assertEquals(new BigDecimal("1178.82"), res.getTotalAmount());
     }
+
+    @Test
+    @DisplayName("Unselecting cart item excludes it from subtotal and selectedQuantity while keeping it in cart")
+    void testToggleItemSelectionExcludesUnselectedFromTotals() {
+        CartItem item1 = CartItem.builder().id(11L).cart(cart).product(product).quantity(1).unitPrice(new BigDecimal("999.00")).selected(true).build();
+        cart.getItems().add(item1);
+        when(cartItemRepository.findByIdAndCartUserId(11L, 1L)).thenReturn(Optional.of(item1));
+        when(cartItemRepository.save(any(CartItem.class))).thenAnswer(i -> i.getArgument(0));
+
+        CartDto res = cartService.updateItemSelection(1L, 11L, false);
+
+        assertEquals(1, res.getItems().size());
+        assertFalse(res.getItems().getFirst().isSelected());
+        assertEquals(1, res.getTotalQuantity());
+        assertEquals(0, res.getSelectedQuantity());
+        assertFalse(res.isAllSelected());
+        assertEquals(BigDecimal.ZERO, res.getSubtotal());
+        assertEquals(BigDecimal.ZERO, res.getTotalAmount());
+    }
 }
 

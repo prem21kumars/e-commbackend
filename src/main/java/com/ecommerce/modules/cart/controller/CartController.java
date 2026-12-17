@@ -2,8 +2,11 @@ package com.ecommerce.modules.cart.controller;
 
 import com.ecommerce.common.response.ApiResponse;
 import com.ecommerce.modules.cart.dto.AddCartItemRequest;
+import com.ecommerce.modules.cart.dto.BatchRemoveCartItemsRequest;
+import com.ecommerce.modules.cart.dto.BulkCartSelectionRequest;
 import com.ecommerce.modules.cart.dto.CartDto;
 import com.ecommerce.modules.cart.dto.UpdateCartItemRequest;
+import com.ecommerce.modules.cart.dto.UpdateCartSelectionRequest;
 import com.ecommerce.modules.cart.service.CartService;
 import com.ecommerce.security.principal.UserPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
@@ -52,6 +55,40 @@ public class CartController {
     ) {
         CartDto updatedCart = cartService.updateItem(principal.getId(), id, request);
         return ResponseEntity.ok(ApiResponse.success("Cart item quantity updated", updatedCart));
+    }
+
+    @PatchMapping("/items/{id}/selection")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Toggle Cart Item Selection", description = "Selects or deselects an individual item line in the customer's cart")
+    public ResponseEntity<ApiResponse<CartDto>> updateItemSelection(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateCartSelectionRequest request
+    ) {
+        CartDto updatedCart = cartService.updateItemSelection(principal.getId(), id, request.getSelected());
+        return ResponseEntity.ok(ApiResponse.success("Cart item selection updated", updatedCart));
+    }
+
+    @PatchMapping("/selection")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Bulk Update Cart Selection", description = "Selects or deselects all or specified items in the customer's cart")
+    public ResponseEntity<ApiResponse<CartDto>> updateBulkSelection(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody BulkCartSelectionRequest request
+    ) {
+        CartDto updatedCart = cartService.updateBulkSelection(principal.getId(), request);
+        return ResponseEntity.ok(ApiResponse.success("Cart selection updated", updatedCart));
+    }
+
+    @PostMapping("/items/remove-batch")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Batch Remove Cart Items", description = "Removes multiple selected items from the cart in one operation")
+    public ResponseEntity<ApiResponse<CartDto>> removeBatch(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody BatchRemoveCartItemsRequest request
+    ) {
+        CartDto updatedCart = cartService.removeBatch(principal.getId(), request);
+        return ResponseEntity.ok(ApiResponse.success("Selected items removed from cart", updatedCart));
     }
 
     @DeleteMapping("/items/{id}")

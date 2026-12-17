@@ -42,7 +42,10 @@ import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -76,6 +79,32 @@ public class OrderService {
             throw new BadRequestException("Cannot create an order from an empty shopping cart");
         }
 
+        List<CartItem> itemsToOrder;
+        if (request.getSelectedCartItemIds() != null && !request.getSelectedCartItemIds().isEmpty()) {
+            Set<Long> selectedItemIds = new HashSet<>(request.getSelectedCartItemIds());
+            itemsToOrder = cart.getItems().stream()
+                    .filter(ci -> ci.getId() != null && selectedItemIds.contains(ci.getId()))
+                    .collect(Collectors.toList());
+            if (itemsToOrder.isEmpty()) {
+                throw new BadRequestException("Selected cart items were not found in your shopping cart");
+            }
+        } else if (request.getSelectedProductIds() != null && !request.getSelectedProductIds().isEmpty()) {
+            Set<Long> selectedProdIds = new HashSet<>(request.getSelectedProductIds());
+            itemsToOrder = cart.getItems().stream()
+                    .filter(ci -> ci.getProduct() != null && selectedProdIds.contains(ci.getProduct().getId()))
+                    .collect(Collectors.toList());
+            if (itemsToOrder.isEmpty()) {
+                throw new BadRequestException("Selected products were not found in your shopping cart");
+            }
+        } else {
+            itemsToOrder = cart.getItems().stream()
+                    .filter(CartItem::isSelected)
+                    .collect(Collectors.toList());
+            if (itemsToOrder.isEmpty()) {
+                throw new BadRequestException("Please select at least one product in your cart to place an order");
+            }
+        }
+
         CustomerAddress shippingAddress = addressRepository.findByIdAndUserId(request.getShippingAddressId(), userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Shipping Address", "id", request.getShippingAddressId()));
 
@@ -99,7 +128,7 @@ public class OrderService {
         BigDecimal subtotal = BigDecimal.ZERO;
         List<OrderItem> orderItems = new ArrayList<>();
 
-        for (CartItem cartItem : cart.getItems()) {
+        for (CartItem cartItem : itemsToOrder) {
             Product product = cartItem.getProduct();
             if (product.getCategory() != null && !product.getCategory().isActive()) {
                 throw new BadRequestException("Product '" + product.getName() + "' belongs to a category that is currently Out of Stock");
@@ -206,9 +235,19 @@ public class OrderService {
         paymentRepository.save(payment);
         savedOrder.getPayments().add(payment);
 
-        // Clear the user's cart
-        cartItemRepository.deleteByCartId(cart.getId());
-        cart.getItems().clear();
+        // Clear only the ordered items from the user's cart (preserving unselected items)
+        cart.getItems().removeAll(itemsToOrder);
+        if (cart.getItems().isEmpty()) {
+            cartItemRepository.deleteByCartId(cart.getId());
+        } else {
+            List<Long> orderedItemIds = itemsToOrder.stream()
+                    .map(CartItem::getId)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toList());
+            if (!orderedItemIds.isEmpty()) {
+                cartItemRepository.deleteAllByIdInBatch(orderedItemIds);
+            }
+        }
 
         log.info("Order created successfully: orderNumber={}, total={}, userId={}", orderNumber, totalAmount, userId);
         return mapToDetailDto(savedOrder);

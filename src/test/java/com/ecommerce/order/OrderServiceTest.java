@@ -182,5 +182,48 @@ class OrderServiceTest {
 
         assertThrows(BadRequestException.class, () -> orderService.cancelOrder(1L, "ORD-20261031-123456", "Too late", false));
     }
+
+    @Test
+    @DisplayName("Selective checkout orders only selectedProductIds and preserves unselected cart items")
+    void testSelectiveCheckoutPreservesUnselectedItems() throws Exception {
+        Product product2 = Product.builder()
+                .id(200L)
+                .name("Solar Planet Kit")
+                .sku("TOY-SOL-02")
+                .basePrice(new BigDecimal("800.00"))
+                .images(new ArrayList<>())
+                .build();
+
+        CartItem selectedItem = CartItem.builder().id(50L).product(product).quantity(1).unitPrice(new BigDecimal("1500.00")).selected(true).build();
+        CartItem unselectedItem = CartItem.builder().id(51L).product(product2).quantity(1).unitPrice(new BigDecimal("800.00")).selected(false).build();
+        cart.setItems(new ArrayList<>(List.of(selectedItem, unselectedItem)));
+
+        CreateOrderRequest req = CreateOrderRequest.builder()
+                .shippingAddressId(10L)
+                .paymentMethod("CASH_ON_DELIVERY")
+                .selectedProductIds(List.of(100L))
+                .build();
+
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(cartRepository.findByUserIdWithItems(1L)).thenReturn(Optional.of(cart));
+        when(addressRepository.findByIdAndUserId(10L, 1L)).thenReturn(Optional.of(address));
+        when(objectMapper.writeValueAsString(any())).thenReturn("{\"city\":\"Bengaluru\"}");
+        when(inventoryService.reserveStock(100L, 1, null)).thenReturn("res-token-100");
+        when(orderRepository.save(any(Order.class))).thenAnswer(i -> {
+            Order o = i.getArgument(0);
+            o.setId(205L);
+            return o;
+        });
+
+        OrderDetailDto res = orderService.createOrder(1L, req);
+
+        assertNotNull(res);
+        assertEquals(new BigDecimal("1500.00"), res.getSubtotal());
+        assertEquals(1, res.getItems().size());
+        assertEquals(1, cart.getItems().size());
+        assertEquals(51L, cart.getItems().getFirst().getId());
+        verify(cartItemRepository, never()).deleteByCartId(any());
+        verify(cartItemRepository).deleteAllByIdInBatch(List.of(50L));
+    }
 }
 

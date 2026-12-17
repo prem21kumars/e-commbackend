@@ -6,6 +6,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.List;
+
 @Data
 @Builder
 @NoArgsConstructor
@@ -20,5 +22,9 @@ public class CreateOrderRequest {
     private String couponCode;
 
     private String paymentMethod;
+
+    private List<Long> selectedProductIds;
+
+    private List<Long> selectedCartItemIds;
 }
 

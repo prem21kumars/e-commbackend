@@ -17,6 +17,8 @@ public class CartDto {
     private Long userId;
     private List<CartItemDto> items;
     private int totalQuantity;
+    private int selectedQuantity;
+    private boolean allSelected;
     private BigDecimal subtotal;
     private BigDecimal gstPercentage;
     private BigDecimal gstAmount;

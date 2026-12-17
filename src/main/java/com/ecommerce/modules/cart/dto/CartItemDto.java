@@ -23,5 +23,6 @@ public class CartItemDto {
     private BigDecimal totalPrice;
     private int availableStock;
     private boolean inStock;
+    private boolean selected;
 }
 
