@@ -100,12 +100,14 @@ public class SecurityConfig {
                                 "/api/auth/**"
                         ).permitAll()
 
-                        // Public Catalog browsing (products & categories read-only) & uploaded media
+                        // Public Catalog browsing (products & categories read-only), home banners & uploaded media
                         .requestMatchers(
                                 "/api/v1/products/**",
                                 "/api/products/**",
                                 "/api/v1/categories/**",
                                 "/api/categories/**",
+                                "/api/v1/home-banners/**",
+                                "/api/home-banners/**",
                                 "/api/v1/uploads/**",
                                 "/api/uploads/**",
                                 "/uploads/**"
